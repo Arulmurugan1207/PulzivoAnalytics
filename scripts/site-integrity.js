@@ -6,19 +6,24 @@ const path = require('node:path');
 const ORIGIN = 'https://pulzivo.com';
 const SITE = 'Pulzivo Analytics';
 
-// Gambling SEO terms from the 2026-11-20 compromise. "slot" is matched as a
-// word in visible text so class names like "improve-slot" in other bundles
-// are not the signal; the other three are specific enough to match anywhere.
-const SPAM_TEXT = [
-  ['slot', /\bslot\b/i],
+// Gambling SEO signals from the 2026-11-20 compromise.
+// "togel", "gacor", and "betogel" are not ordinary English, so they match
+// anywhere, including hidden markup. Words that also have an innocent
+// meaning (slot, casino, bonus, online) match only inside a spam phrase:
+// a word boundary on each side, and a space, slash, or hyphen between the
+// words. "larger than the slot it sits in" and class names like
+// "improve-slot" are not signals.
+const SPAM_RULES = [
   ['togel', /togel/i],
   ['gacor', /gacor/i],
   ['betogel', /betogel/i],
-];
-const SPAM_RAW = [
-  ['togel', /togel/i],
-  ['gacor', /gacor/i],
-  ['betogel', /betogel/i],
+  ['slot online', /\bslot[\s/-]+online\b/i],
+  ['online slot', /\bonline[\s/-]+slot\b/i],
+  ['slot gacor', /\bslot[\s/-]+gacor\b/i],
+  ['judi slot', /\bjudi[\s/-]+slot\b/i],
+  ['situs slot', /\bsitus[\s/-]+slot\b/i],
+  ['online casino', /\bonline[\s/-]+casino\b/i],
+  ['casino bonus', /\bcasino[\s/-]+bonus\b/i],
 ];
 
 const GOOGLE_VERIFICATION_FILES = [
@@ -122,8 +127,8 @@ function assessPage({ html, finalUrl, expectedUrl, expectedTitle }) {
   if (title !== expectedTitle) {
     problems.push(`title ${JSON.stringify(title)} != ${JSON.stringify(expectedTitle)}`);
   }
-  const textHits = spamHits(visibleText(html), SPAM_TEXT);
-  const rawHits = spamHits(html, SPAM_RAW);
+  const textHits = spamHits(visibleText(html), SPAM_RULES);
+  const rawHits = spamHits(html, SPAM_RULES);
   const hits = [...new Set([...textHits, ...rawHits])];
   if (hits.length) problems.push(`spam keywords: ${hits.join(', ')}`);
 
@@ -177,7 +182,7 @@ function assessPage({ html, finalUrl, expectedUrl, expectedTitle }) {
 
 function assessSitemap(xml, expectedLocs) {
   const problems = [];
-  const hits = spamHits(xml, [...SPAM_TEXT, ...SPAM_RAW]);
+  const hits = spamHits(xml, SPAM_RULES);
   if (hits.length) problems.push(`sitemap spam keywords: ${[...new Set(hits)].join(', ')}`);
   const locs = locsFromSitemap(xml);
   if (!locs.length) problems.push('sitemap has no <loc>');
@@ -209,7 +214,7 @@ function assessSitemap(xml, expectedLocs) {
 
 function assessRobots(text) {
   const problems = [];
-  const hits = spamHits(text, [...SPAM_TEXT, ...SPAM_RAW]);
+  const hits = spamHits(text, SPAM_RULES);
   if (hits.length) problems.push(`robots.txt spam keywords: ${[...new Set(hits)].join(', ')}`);
   if (!/Sitemap:\s*https:\/\/pulzivo\.com\/sitemap\.xml/i.test(text)) {
     problems.push('robots.txt is missing Sitemap: https://pulzivo.com/sitemap.xml');

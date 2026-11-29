@@ -86,6 +86,47 @@ test('class names containing slot are not spam, hidden keyword stuffing is', () 
   assert.ok(hidden.some((problem) => problem.includes('togel')));
 });
 
+test('ordinary uses of slot are not spam, gambling phrases still are', () => {
+  const expected = loadExpectedPages(ROOT, '2026-11-20');
+  const home = expected.titles.get('/');
+  const assess = (extra) => assessPage({
+    html: page(home.title, home.url, extra),
+    finalUrl: home.url,
+    expectedUrl: home.url,
+    expectedTitle: home.title,
+  });
+
+  assert.deepEqual(assess('<p>A hero image that is larger than the slot it sits in.</p>'), []);
+  assert.deepEqual(assess('<p>Archive a key to free up a slot. The time slot is tomorrow.</p>'), []);
+  assert.deepEqual(assess('<div class="improve-slot"></div><meta name="keywords" content="slot">'), []);
+
+  const phrases = [
+    'slot online',
+    'Slot Online',
+    'online slot',
+    'slot gacor',
+    'slot-gacor',
+    'judi slot',
+    'situs slot',
+    'situs-slot',
+    'online casino',
+    'casino bonus',
+    'togel',
+    'gacor',
+    'betogel',
+  ];
+  for (const phrase of phrases) {
+    const problems = assess(`<p>${phrase}</p>`);
+    assert.ok(
+      problems.some((problem) => problem.startsWith('spam keywords:')),
+      `${JSON.stringify(phrase)} should be spam, got ${JSON.stringify(problems)}`,
+    );
+  }
+
+  const hidden = assess('<meta name="keywords" content="situs slot">');
+  assert.ok(hidden.some((problem) => problem.includes('situs slot')));
+});
+
 test('sitemap and robots checks reject extra hosts and missing markers', () => {
   const expected = loadExpectedPages(ROOT, '2026-11-20');
   assert.deepEqual(assessSitemap(expected.sitemapXml, expected.sitemapLocs), []);
