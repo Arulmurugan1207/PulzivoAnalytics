@@ -76,7 +76,7 @@ RewriteRule (^|/)google[^/]*\.html$ - [R=404,L,NC]
   # Turnstile is not loaded (turnstileSiteKey is the placeholder). Enabling a
   # real site key requires script-src, frame-src, and connect-src for
   # https://challenges.cloudflare.com.
-  Header always set Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; script-src 'self' https://cdn.pulzivo.com 'unsafe-hashes' 'sha256-7BNqt3JIcWv5cXwq7gfhUSvxF3ujdxfeDHnpZkv3SSo=' 'sha256-MhtPZXr7+LpJUY5qtMutB+qWfQtMaPccfe7QXtCcEYc='; style-src 'self' 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com; connect-src 'self' https://analytics-dot-node-server-apis.ue.r.appspot.com https://pulzivo-analytics-api-167308220305.us-east1.run.app; worker-src 'self'; manifest-src 'self'; media-src 'self'; upgrade-insecure-requests"
+  Header always set Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; script-src 'self' https://cdn.pulzivo.com 'unsafe-hashes' 'sha256-nDddhzn3KTnAxQMN9AC5Il2ffc8DrZwDx1TBmefYrxo=' 'sha256-MhtPZXr7+LpJUY5qtMutB+qWfQtMaPccfe7QXtCcEYc='; style-src 'self' 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com; connect-src 'self' https://analytics-dot-node-server-apis.ue.r.appspot.com https://pulzivo-analytics-api-167308220305.us-east1.run.app; worker-src 'self'; manifest-src 'self'; media-src 'self'; upgrade-insecure-requests"
 </IfModule>
 
 # LiteSpeed page cache for public, prerendered marketing HTML only.

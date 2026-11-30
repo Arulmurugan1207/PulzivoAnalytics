@@ -168,7 +168,7 @@ section { padding: 1.75rem 0; }
 @media print {
   @page { size: auto; margin: 12mm; }
   body:has(.reports-page) {
-    .sidebar, .topbar, .demo-banner, .welcome-banner, app-header, app-footer { display: none !important; }
+    .sidebar, .topbar, .demo-banner, .welcome-banner, app-header, app-footer, .offer-bar, app-offer-bar { display: none !important; }
     .dashboard-layout, .main-panel, .content-area {
       display: block !important; width: 100% !important; max-width: 100% !important;
       margin: 0 !important; padding: 0 !important; height: auto !important; overflow: visible !important;

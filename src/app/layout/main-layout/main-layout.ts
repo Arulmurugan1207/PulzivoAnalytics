@@ -4,11 +4,12 @@ import { filter } from 'rxjs/operators';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Header } from '../header/header';
 import { Footer } from '../footer/footer';
+import { OfferBar } from '../offer-bar/offer-bar';
 
 @Component({
   selector: 'app-main-layout',
   standalone: true,
-  imports: [RouterModule, Header, Footer],
+  imports: [RouterModule, Header, Footer, OfferBar],
   templateUrl: './main-layout.html',
   styleUrl: './main-layout.scss',
 })
