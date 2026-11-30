@@ -27,17 +27,17 @@ $mono: ui-monospace, SFMono-Regular, Menlo, Monaco, 'Roboto Mono', monospace;
 // Layout — fixed sidebar + fluid content
 // ============================================================
 .docs-layout {
-  min-height: calc(100vh - $header-h);
+  min-height: calc(100vh - #{$header-h} - var(--offer-bar-h, 0px));
   background: $bg;
 }
 
 // ---- Sidebar — fixed to left, below header ----
 .docs-sidebar {
   position: fixed;
-  top: $header-h;
+  top: calc(#{$header-h} + var(--offer-bar-h, 0px));
   left: 0;
   width: $sidebar-width;
-  height: calc(100vh - $header-h);
+  height: calc(100vh - #{$header-h} - var(--offer-bar-h, 0px));
   overflow-y: auto;
   background: $surface;
   border-right: 1px solid $border;
@@ -401,7 +401,7 @@ $mono: ui-monospace, SFMono-Regular, Menlo, Monaco, 'Roboto Mono', monospace;
 // Sections
 // ============================================================
 .doc-section {
-  scroll-margin-top: calc($header-h + 0.5rem); // offset for fixed header
+  scroll-margin-top: calc(#{$header-h} + var(--offer-bar-h, 0px) + 0.5rem); // offset for fixed header and offer bar
   padding-bottom: 3rem;
   margin-bottom: 3rem;
   border-bottom: 1px solid $border;
@@ -891,7 +891,7 @@ $mono: ui-monospace, SFMono-Regular, Menlo, Monaco, 'Roboto Mono', monospace;
   // Sidebar becomes a sticky, horizontally scrolling section bar
   .docs-sidebar {
     position: sticky;
-    top: $header-h;
+    top: calc(#{$header-h} + var(--offer-bar-h, 0px));
     width: 100%;
     height: auto;
     overflow: visible;
@@ -951,9 +951,9 @@ $mono: ui-monospace, SFMono-Regular, Menlo, Monaco, 'Roboto Mono', monospace;
 .doc-section p, .doc-section li { overflow-wrap: break-word; }
 .steps-container, .step-item, .step-content { min-width: 0; max-width: 100%; }
 .step-content { width: 100%; }
-.doc-section { scroll-margin-top: calc(#{$header-h} + 1rem); }
+.doc-section { scroll-margin-top: calc(#{$header-h} + var(--offer-bar-h, 0px) + 1rem); }
 @media (max-width: 900px) {
-  .doc-section { scroll-margin-top: calc(#{$header-h} + 7rem); }
+  .doc-section { scroll-margin-top: calc(#{$header-h} + var(--offer-bar-h, 0px) + 7rem); }
 }
 
 // Privacy highlights

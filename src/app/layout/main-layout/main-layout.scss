@@ -5,10 +5,10 @@
 
   .content {
     flex: 1;
-    padding-top: 64px; // offset for fixed header on desktop
+    padding-top: calc(64px + var(--offer-bar-h, 0px)); // fixed header, plus the offer bar when open
 
     @media (max-width: 768px) {
-      padding-top: 56px; // offset for fixed header on mobile
+      padding-top: calc(56px + var(--offer-bar-h, 0px));
     }
   }
 

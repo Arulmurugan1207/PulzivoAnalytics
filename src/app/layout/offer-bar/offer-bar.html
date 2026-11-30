@@ -1,0 +1,14 @@
+@if (visible()) {
+  <aside class="offer-bar" role="region" aria-label="Launch offer">
+    <p class="offer-bar__line">
+      {{ sentence() }}
+      <a routerLink="/pricing" data-click="offer-bar-pricing">See pricing</a>
+      <a class="offer-bar__details" routerLink="/blog/pulzivo-launch-offer" data-click="offer-bar-details">Offer details</a>
+    </p>
+    <button type="button" class="offer-bar__close" (click)="dismiss()" aria-label="Dismiss launch offer">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+        <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+    </button>
+  </aside>
+}

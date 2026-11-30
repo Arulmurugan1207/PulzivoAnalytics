@@ -127,6 +127,16 @@ function staticHeader() {
   return `<header class="site-header"><a href="/">Pulzivo Analytics</a><nav aria-label="Primary navigation">${links}</nav></header>`;
 }
 
+// Same facts as offerBarSentence() in offer-bar.logic.ts. The head script hides
+// this when the dismiss flag is set. Auth pages do not include it.
+// The details link is omitted until that post is actually published.
+function staticOfferBar(asOf) {
+  const details = visiblePosts(asOf).some((post) => post.slug === 'pulzivo-launch-offer')
+    ? ' <a class="offer-bar__details" href="/blog/pulzivo-launch-offer" data-click="offer-bar-details">Offer details</a>'
+    : '';
+  return `<aside class="offer-bar" role="region" aria-label="Launch offer"><p class="offer-bar__line">Launch offer: 50% off any paid plan for 12 months, for the first 100 users. <a href="/pricing" data-click="offer-bar-pricing">See pricing</a>${details}</p><button type="button" class="offer-bar__close" aria-label="Dismiss launch offer"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></aside>`;
+}
+
 function staticFooter() {
   return `<footer class="site-footer">${footerNavs().join('')}</footer>`;
 }
@@ -176,7 +186,7 @@ function staticBody(page, asOf) {
     const rendered = renderMarketingPage(page.path) || '<div class="prerendered"></div>';
     inner = rendered.replace(/^<div class="prerendered">/, '').replace(/<\/div>\s*$/, '');
   }
-  return `<div class="prerendered">${staticHeader()}${inner}${staticFooter()}</div>`;
+  return `<div class="prerendered">${staticOfferBar(asOf)}${staticHeader()}${inner}${staticFooter()}</div>`;
 }
 
 function faqEntries(page) {

@@ -245,13 +245,105 @@
     app-root > .prerendered footer { margin: 2rem 0 0; padding-top: 1rem; border-top: 1px solid #e2e8f0; }
     app-root > .prerendered header nav,
     app-root > .prerendered footer nav { display: flex; flex-wrap: wrap; gap: 0.65rem 1rem; }
+    :root { --offer-bar-h: 36px; }
+    @media (max-width: 899px) {
+      :root { --offer-bar-h: 52px; }
+    }
+    html.offer-bar-off { --offer-bar-h: 0px; }
+    app-offer-bar { display: block; height: 0; min-height: 0; flex: 0 0 auto; }
+    .offer-bar {
+      box-sizing: border-box;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 1001;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: var(--offer-bar-h, 36px);
+      margin: 0;
+      padding: 0 2.75rem;
+      background: #4f46e5;
+      color: #fff;
+      font: 600 14px/1.35 Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      text-align: center;
+    }
+    html.offer-bar-off .offer-bar { display: none !important; }
+    .offer-bar__line {
+      margin: 0;
+      max-width: 72rem;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 1;
+    }
+    .offer-bar a {
+      color: #fff;
+      font-weight: 700;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      margin-left: 0.45rem;
+      white-space: nowrap;
+    }
+    .offer-bar a + a { margin-left: 0.7rem; }
+    .offer-bar a + a::before {
+      content: "·";
+      margin-right: 0.7rem;
+      font-weight: 600;
+      text-decoration: none;
+      display: inline-block;
+    }
+    app-root > .prerendered .offer-bar a { color: #fff; }
+    .offer-bar a:hover { color: #fff; }
+    .offer-bar a:focus-visible,
+    .offer-bar__close:focus-visible {
+      outline: 2px solid #fff;
+      outline-offset: 2px;
+    }
+    .offer-bar__close {
+      position: absolute;
+      right: 0.35rem;
+      top: 50%;
+      transform: translateY(-50%);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 2rem;
+      height: 2rem;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: #fff;
+      cursor: pointer;
+    }
+    .offer-bar__close:hover { background: rgba(255, 255, 255, 0.16); }
+    @media (max-width: 899px) {
+      .offer-bar { font-size: 12.5px; padding: 0 3rem; }
+      .offer-bar__line { -webkit-line-clamp: 2; white-space: normal; }
+      .offer-bar__close { width: 2.75rem; height: 2.75rem; }
+    }
+    @media (max-width: 519px) {
+      .offer-bar__details { display: none; }
+    }
+    app-root > .prerendered { padding-top: calc(1.5rem + var(--offer-bar-h, 0px)); }
+    @media print {
+      .offer-bar { display: none !important; }
+      :root { --offer-bar-h: 0px; }
+    }
   </style>
-</head>
-<body>
-  <app-root></app-root>
-  <!-- Pulzivo Analytics -->
+  <!-- Tracker loader. Also hides the offer bar before first paint when dismissed or on an app/auth URL. -->
   <script>
     (function() {
+      try {
+        var path = (location.pathname || '/').replace(/\/+$/, '') || '/';
+        var routeOff = /^\/(login|signin|signup|register|reset-password|dashboard|demo|share)(\/|$)/.test(path);
+        var dismissed = false;
+        try { dismissed = localStorage.getItem('pulz_offer_bar_dismissed_v1') === '1'; } catch (e) {}
+        if (dismissed || routeOff) document.documentElement.classList.add('offer-bar-off');
+      } catch (e) {}
       var isProd = window.location.hostname !== 'localhost';
       var s = document.createElement('script');
       s.src = isProd ? './pulzivo-analytics.min.js' : './pulzivo-analytics.js';
@@ -264,5 +356,8 @@
       document.head.appendChild(s);
     })();
   </script>
+</head>
+<body>
+  <app-root></app-root>
 </body>
 </html>
