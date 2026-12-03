@@ -8,6 +8,9 @@ name: Site integrity
 # The recipient still needs Actions email notifications turned on. The run is
 # also visible on the repository Actions tab. Scheduled workflows run only
 # from the default branch.
+# Homepage 301s are not this job. It follows redirects, and a failure here
+# can already be an undeployed blog post. guard-homepage.yml requests /
+# without following redirects and compares the live .htaccess.
 on:
   schedule:
     - cron: '17 */6 * * *'

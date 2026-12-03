@@ -25,7 +25,9 @@ jobs:
           npm run test:copy
           node --experimental-strip-types --test src/app/services/analytics-unreachable.test.ts src/app/growth/launch-offer.test.ts
       - name: Security headers and live-check helpers
-        run: node --test scripts/security-headers.spec.js scripts/site-integrity.spec.js scripts/deploy-verify.spec.js
+        run: |
+          node --test scripts/security-headers.spec.js scripts/site-integrity.spec.js scripts/deploy-verify.spec.js scripts/check-homepage-redirect.spec.js
+          python3 scripts/htaccess-guard.spec.py
       - name: Analytics API routes
         run: |
           npm ci --prefix analytics-api
