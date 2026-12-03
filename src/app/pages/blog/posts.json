@@ -37,14 +37,14 @@
   {
     "slug": "track-utm-campaigns",
     "title": "How to Track UTM Campaigns Cleanly",
-    "description": "Name utm_source, utm_medium, and utm_campaign so reports stay readable, and build the URL with Pulzivo\u2019s free UTM builder. Attribution is on Starter.",
+    "description": "Name utm_source, utm_medium, and utm_campaign so reports stay readable, and build the URL with Pulzivo’s free UTM builder. Attribution is on Starter.",
     "date": "2026-11-22",
     "publishDate": "2026-11-22"
   },
   {
     "slug": "core-web-vitals-for-site-owners",
     "title": "Core Web Vitals for Site Owners",
-    "description": "What LCP, INP, and CLS measure, the good and poor cutoffs, and how to read field data. Web Vitals are included on Pulzivo\u2019s free plan.",
+    "description": "What LCP, INP, and CLS measure, the good and poor cutoffs, and how to read field data. Web Vitals are included on Pulzivo’s free plan.",
     "date": "2026-11-23",
     "publishDate": "2026-11-23"
   },
@@ -124,5 +124,54 @@
     "description": "A page view is one address load. A visitor is one browser for a calendar day. A session ends after 30 quiet minutes. Free shows page views.",
     "date": "2026-12-04",
     "publishDate": "2026-12-04"
+  },
+  {
+    "slug": "how-many-visitors-for-a-small-business",
+    "title": "How Many Website Visitors Is Typical for a Small Business",
+    "description": "There is no typical visitor count to copy. Compare your own weeks, and stop when a few page views can flip the story.",
+    "date": "2026-12-05",
+    "publishDate": "2026-12-05"
+  },
+  {
+    "slug": "analytics-for-a-freelancer-portfolio",
+    "title": "Simple Analytics for a Freelancer or Portfolio Site",
+    "description": "See which portfolio pages were opened and whether anyone reached contact. A busy homepage is not a client.",
+    "date": "2026-12-06",
+    "publishDate": "2026-12-06"
+  },
+  {
+    "slug": "analytics-and-google-search-console",
+    "title": "Do You Still Need Analytics With Search Console?",
+    "description": "Search Console shows Google queries and indexing. Analytics shows what people did after they arrived, from Google or anywhere else.",
+    "date": "2026-12-07",
+    "publishDate": "2026-12-07"
+  },
+  {
+    "slug": "which-pages-people-actually-read",
+    "title": "Which Pages on Your Small Business Site People Read",
+    "description": "Rank pages by page views, then use scroll depth. A busy address is not always a page anyone used.",
+    "date": "2026-12-08",
+    "publishDate": "2026-12-08"
+  },
+  {
+    "slug": "traffic-but-no-enquiries",
+    "title": "Traffic, but No Enquiries: What to Check First",
+    "description": "Visits are not enquiries. See whether people reached contact, whether the tap is tracked, and whether the visits are you.",
+    "date": "2026-12-09",
+    "publishDate": "2026-12-09"
+  },
+  {
+    "slug": "check-if-a-website-change-worked",
+    "title": "How to Check If a Website Change Actually Worked",
+    "description": "Compare the same weekdays before and after one change. Exclude your own visits, and do not call a tiny swing a result.",
+    "date": "2026-12-10",
+    "publishDate": "2026-12-10"
+  },
+  {
+    "slug": "what-direct-traffic-means",
+    "title": "What Direct Traffic Means on a Small Website",
+    "description": "Direct means no referrer and no campaign tag. Bookmarks, typed addresses, and untagged app links share that row.",
+    "date": "2026-12-11",
+    "publishDate": "2026-12-11"
   }
 ]
