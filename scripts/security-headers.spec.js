@@ -28,6 +28,107 @@ function sha256(text) {
   return crypto.createHash('sha256').update(text, 'utf8').digest('base64');
 }
 
+// Inline event handlers are attributes on a start tag. CSP hashes that
+// attribute value (after HTML decoding). Searching the file as text also
+// matches the same characters inside a blog code sample, where the element
+// is escaped and the browser never creates the attribute.
+function eventHandlerValues(html) {
+  const values = [];
+  const len = html.length;
+  let i = 0;
+  while (i < len) {
+    if (html.startsWith('<!--', i)) {
+      const end = html.indexOf('-->', i + 4);
+      i = end === -1 ? len : end + 3;
+      continue;
+    }
+    if (html[i] !== '<') {
+      i++;
+      continue;
+    }
+    if (html.startsWith('</', i) || html.startsWith('<!', i) || html.startsWith('<?', i)) {
+      const end = html.indexOf('>', i + 2);
+      i = end === -1 ? len : end + 1;
+      continue;
+    }
+    const tag = readStartTag(html, i);
+    if (!tag) {
+      i++;
+      continue;
+    }
+    for (const [name, value] of tag.attrs) {
+      if (/^on[a-z]+$/i.test(name)) values.push(value);
+    }
+    i = tag.end;
+    if (tag.name === 'script' || tag.name === 'style') {
+      const close = new RegExp(`</${tag.name}\\b`, 'i').exec(html.slice(i));
+      i = close ? i + close.index : len;
+    }
+  }
+  return values;
+}
+
+function readStartTag(html, start) {
+  let i = start + 1;
+  const nameMatch = /^([A-Za-z][\w:-]*)/.exec(html.slice(i));
+  if (!nameMatch) return null;
+  const name = nameMatch[1].toLowerCase();
+  i += nameMatch[1].length;
+  const attrs = [];
+  while (i < html.length) {
+    i = skipWs(html, i);
+    if (i >= html.length) return null;
+    if (html[i] === '>') return { name, attrs, end: i + 1 };
+    if (html[i] === '/' && html[i + 1] === '>') return { name, attrs, end: i + 2 };
+    const attrNameMatch = /^([^\s"'>=/]+)/.exec(html.slice(i));
+    if (!attrNameMatch) return null;
+    const attrName = attrNameMatch[1];
+    i += attrName.length;
+    i = skipWs(html, i);
+    let value = '';
+    if (html[i] === '=') {
+      i = skipWs(html, i + 1);
+      const quote = html[i];
+      if (quote === '"' || quote === "'") {
+        const end = html.indexOf(quote, i + 1);
+        if (end === -1) return null;
+        value = html.slice(i + 1, end);
+        i = end + 1;
+      } else {
+        const unquoted = /^([^\s"'=<>`]+)/.exec(html.slice(i));
+        value = unquoted ? unquoted[1] : '';
+        i += value.length;
+      }
+      value = decodeHtmlAttr(value);
+    }
+    attrs.push([attrName, value]);
+  }
+  return null;
+}
+
+function skipWs(html, i) {
+  while (i < html.length && ' \n\r\t\f'.includes(html[i])) i++;
+  return i;
+}
+
+function decodeHtmlAttr(value) {
+  return value.replace(/&(?:#x([0-9a-fA-F]+)|#([0-9]+)|([a-z]+));/gi, (all, hex, dec, named) => {
+    if (hex) return fromCodePoint(parseInt(hex, 16), all);
+    if (dec) return fromCodePoint(parseInt(dec, 10), all);
+    const map = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+    return map[named.toLowerCase()] || all;
+  });
+}
+
+function fromCodePoint(cp, fallback) {
+  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) return fallback;
+  try {
+    return String.fromCodePoint(cp);
+  } catch {
+    return fallback;
+  }
+}
+
 test('index.html has one classic inline script and the CSP hash matches it', () => {
   const html = fs.readFileSync(INDEX, 'utf8');
   const scripts = inlineScripts(html);
@@ -87,6 +188,37 @@ test('server-side scripts and unknown html do not fall through to the SPA', () =
   assert.match(htaccess, /Header set Cache-Control "no-cache, must-revalidate"/);
 });
 
+test('event-handler scan reads start-tag attributes only', () => {
+  const html = [
+    `<link rel="stylesheet" href="app.css" media="print" onload="this.media='all'">`,
+    '<pre><code>&lt;a href="tel:+14165550199"',
+    `   onclick="if (window.PulzivoAnalytics) PulzivoAnalytics('event', 'phone_click')"&gt;Call&lt;/a&gt;</code></pre>`,
+    `<script>var example = '<button onclick="alert(1)"></button>';</script>`,
+    '<!-- <div onclick="alert(2)"></div> -->',
+    '<a href="tel:+14165550199"',
+    `   onclick="if (window.PulzivoAnalytics) PulzivoAnalytics('event', 'phone_click')">Call</a>`,
+    '<button onclick="if (a > b) go()">Go</button>',
+    '<img src=x onerror=broken>',
+    `<link onload="this.media=&#39;all&#39;">`,
+  ].join('\n');
+  assert.deepEqual(eventHandlerValues(html), [
+    "this.media='all'",
+    "if (window.PulzivoAnalytics) PulzivoAnalytics('event', 'phone_click')",
+    'if (a > b) go()',
+    'broken',
+    "this.media='all'",
+  ]);
+  assert.deepEqual(eventHandlerValues(`<style>a { content: "<div onclick='x'>"; }</style>`), []);
+});
+
+test('phone and email article shows the click sample as text, not a handler', () => {
+  const content = require('../src/app/pages/blog/posts-content.json');
+  const html = content['track-phone-and-email-clicks'];
+  assert.match(html, /phone_click/);
+  assert.match(html, /onclick=/);
+  assert.deepEqual(eventHandlerValues(`<article>${html}</article>`), []);
+});
+
 test('built index.html keeps the same inline script when a build is present', () => {
   if (!fs.existsSync(DIST_INDEX)) {
     return;
@@ -97,14 +229,12 @@ test('built index.html keeps the same inline script when a build is present', ()
   const htaccess = fs.readFileSync(DIST_HTACCESS, 'utf8');
   assert.equal(htaccess, fs.readFileSync(HTACCESS, 'utf8'));
   const handlers = new Set();
-  const re = /\son[a-z]+\s*=\s*(["'])(.*?)\1/gi;
   for (const file of fs.readdirSync(path.dirname(DIST_INDEX), { recursive: true })) {
     if (!String(file).endsWith('.html')) continue;
     const html = fs.readFileSync(path.join(path.dirname(DIST_INDEX), file), 'utf8');
-    let match;
-    while ((match = re.exec(html))) handlers.add(match[2]);
+    for (const handler of eventHandlerValues(html)) handlers.add(handler);
   }
-  assert.ok(handlers.size > 0, 'expected the Angular stylesheet onload handler');
+  assert.ok(handlers.has("this.media='all'"), 'expected the Angular stylesheet onload handler');
   for (const handler of handlers) {
     const hash = sha256(handler);
     assert.ok(htaccess.includes(`'sha256-${hash}'`), `CSP is missing the hash for on*="${handler}"`);
