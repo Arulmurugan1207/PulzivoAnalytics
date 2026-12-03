@@ -1,0 +1,49 @@
+name: Restore docroot htaccess
+
+# Manual only. Not on a schedule, and merging this file does not upload.
+#
+# A cron that uploads .htaccess is not enabled. The December 2026 edit was
+# made with the hosting FTP login, so a scheduled write uses that same
+# credential and can be undone by whoever still has it. A STOR that stops
+# halfway can also leave a short .htaccess and take the site down. Run this
+# from main and type restore-htaccess. It replaces only the docroot
+# .htaccess with public/.htaccess from that checkout. It does not delete
+# any other file and it does not deploy the rest of the site.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type restore-htaccess to replace only the live docroot .htaccess'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restore-docroot-htaccess
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    name: Upload public/.htaccess only
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.x'
+      - name: Replace the live docroot .htaccess
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          GITHUB_REF: ${{ github.ref }}
+          HTACCESS_RESTORE_CONFIRM: ${{ inputs.confirm }}
+        run: python3 scripts/htaccess-guard.py restore
+      - name: Request the homepage without following redirects
+        run: node scripts/check-homepage-redirect.js
