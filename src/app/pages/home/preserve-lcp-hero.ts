@@ -4,12 +4,29 @@
  * a newly created <img> the LCP after JS (several seconds on mid-range
  * phones). These helpers move the same element out of <app-root> and back
  * into the Angular hero so LCP can stay on the first paint.
+ *
+ * That homepage document is also the SPA fallback for /dashboard/*, /demo,
+ * /share and the other extensionless app routes. Parking #lcp-hero-shot on
+ * document.body there leaves the marketing demo card (position:absolute)
+ * on top of the dashboard: only Home calls adoptLcpHero(), and those routes
+ * never mount it. Park the node only for "/", the one route that always
+ * mounts Home. /signup and /register use Home too, but a signed-in visitor
+ * is redirected to the dashboard before adoption, which would strand the card.
  */
 export const LCP_HERO_ID = 'lcp-hero-shot';
 export const LCP_HOLDER_ID = 'lcp-hero-holder';
 
-export function preserveLcpHero(): void {
+/** True only for the homepage, where Home is guaranteed to adopt the parked node. */
+export function shouldPreserveLcpHero(pathname: string): boolean {
+  const path = String(pathname ?? '').split('?')[0].split('#')[0];
+  const trimmed = path.replace(/\/+$/, '') || '/';
+  return trimmed === '/';
+}
+
+export function preserveLcpHero(pathname?: string): void {
   if (typeof document === 'undefined') return;
+  const path = pathname ?? (typeof location !== 'undefined' ? location.pathname : '/');
+  if (!shouldPreserveLcpHero(path)) return;
   const shot = document.getElementById(LCP_HERO_ID);
   if (!shot || document.getElementById(LCP_HOLDER_ID)) return;
   const rect = shot.getBoundingClientRect();
