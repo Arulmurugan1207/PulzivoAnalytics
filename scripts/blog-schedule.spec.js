@@ -45,6 +45,16 @@ const WEEKLY_BATCH = [
   ['2026-12-11', 'what-direct-traffic-means', 'what direct traffic means'],
 ];
 
+const DEC_BATCH = [
+  ['2026-12-12', 'track-clicks-to-other-sites-and-downloads', 'track outbound link clicks and file downloads'],
+  ['2026-12-13', 'find-missing-pages-people-opened', 'find 404 pages in website analytics'],
+  ['2026-12-14', 'see-what-people-search-on-your-site', 'what people search on a small website'],
+  ['2026-12-15', 'see-if-visitors-use-a-phone', 'mobile vs desktop website visitors'],
+  ['2026-12-16', 'which-country-website-visitors-are-in', 'website visitors by country'],
+  ['2026-12-17', 'set-a-simple-goal-on-a-small-site', 'track a thank you page goal'],
+  ['2026-12-18', 'why-analytics-shows-no-visits', 'analytics installed but no visits'],
+];
+
 function locCount(xml) {
   return [...xml.matchAll(/<loc>/g)].length;
 }
@@ -127,7 +137,7 @@ test('2026-11-20 excludes the batch and 2026-11-27 includes it', () => {
 });
 
 test('each batch post appears on its publishDate and not the day before', () => {
-  for (const [date, slug] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH]) {
+  for (const [date, slug] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH]) {
     const previous = schedule.shiftIsoDate(date, -1);
     assert.equal(pages(previous).some((page) => page.path === `blog/${slug}`), false, previous);
     assert.equal(pages(date).some((page) => page.path === `blog/${slug}`), true, date);
@@ -147,7 +157,7 @@ test('each batch post appears on its publishDate and not the day before', () => 
 test('new articles are 900-1500 words, titled, described, and linked', () => {
   const titles = new Set(allPosts.map((post) => post.title));
   assert.equal(titles.size, allPosts.length);
-  for (const [date, slug, keyword] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH]) {
+  for (const [date, slug, keyword] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH]) {
     const post = allPosts.find((item) => item.slug === slug);
     assert.ok(post, slug);
     assert.equal(post.publishDate, date);
@@ -284,8 +294,40 @@ test('the week of 2026-12-05 is one new post per day and stays unpublished on 20
   }
 });
 
+test('the week of 2026-12-12 is one new post per day and stays unpublished on 2026-12-11', () => {
+  const days = DEC_BATCH.map(([date]) => date);
+  assert.deepEqual(days, [
+    '2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18',
+  ]);
+  const byDay = new Map();
+  for (const post of allPosts) {
+    const list = byDay.get(post.publishDate) || [];
+    list.push(post.slug);
+    byDay.set(post.publishDate, list);
+  }
+  for (const date of days) assert.deepEqual(byDay.get(date), [DEC_BATCH.find(([day]) => day === date)[1]]);
+  const before = pages('2026-12-11');
+  const after = pages('2026-12-18');
+  assert.equal(before.filter((page) => page.post).length, 25);
+  assert.equal(before.length, 42);
+  assert.equal(locCount(buildSitemap('2026-12-11', '2026-12-11')), 42);
+  assert.equal(after.filter((page) => page.post).length, 32);
+  assert.equal(after.length, 49);
+  assert.equal(locCount(buildSitemap('2026-12-18', '2026-12-18')), 49);
+  for (const [, slug] of DEC_BATCH) {
+    assert.equal(before.some((page) => page.path === `blog/${slug}`), false, slug);
+    assert.equal(after.some((page) => page.path === `blog/${slug}`), true, slug);
+    assert.doesNotMatch(buildSitemap('2026-12-11', '2026-12-11'), new RegExp(slug));
+    assert.match(buildSitemap('2026-12-18', '2026-12-18'), new RegExp(`<loc>https://pulzivo.com/blog/${slug}</loc>`));
+  }
+  const home = render(template, before.find((page) => page.path === ''), '2026-12-11');
+  for (const [, slug] of DEC_BATCH) {
+    assert.equal(home.includes(`/blog/${slug}`), false, `homepage nav leaked ${slug}`);
+  }
+});
+
 test('no future-dated article appears in homepage links or the sitemap', () => {
-  for (const asOf of ['2026-11-20', '2026-11-21', '2026-11-22', '2026-11-27', '2026-11-28', '2026-12-04', '2026-12-05', '2026-12-11']) {
+  for (const asOf of ['2026-11-20', '2026-11-21', '2026-11-22', '2026-11-27', '2026-11-28', '2026-12-04', '2026-12-05', '2026-12-11', '2026-12-12', '2026-12-18']) {
     const published = schedule.publishedPosts(allPosts, asOf);
     const future = allPosts.filter((post) => !published.some((item) => item.slug === post.slug));
     const homePage = pages(asOf).find((page) => page.path === '');
@@ -314,7 +356,7 @@ test('no future-dated article appears in homepage links or the sitemap', () => {
 });
 
 test('the blog index links every published post with a plain href', () => {
-  for (const asOf of ['2026-11-20', '2026-11-22', '2026-11-27', '2026-12-04', '2026-12-11']) {
+  for (const asOf of ['2026-11-20', '2026-11-22', '2026-11-27', '2026-12-04', '2026-12-11', '2026-12-18']) {
     const published = schedule.publishedPosts(allPosts, asOf);
     const index = render(template, pages(asOf).find((page) => page.path === 'blog'), asOf);
     const visible = visibleHtml(index);
@@ -329,7 +371,7 @@ test('the blog index links every published post with a plain href', () => {
 });
 
 test('each article ends with related published posts and a soft start-free link', () => {
-  for (const asOf of ['2026-11-20', '2026-11-27', '2026-12-04', '2026-12-11']) {
+  for (const asOf of ['2026-11-20', '2026-11-27', '2026-12-04', '2026-12-11', '2026-12-18']) {
     const published = schedule.publishedPosts(allPosts, asOf);
     for (const page of pages(asOf).filter((item) => item.post)) {
       const html = render(template, page, asOf);

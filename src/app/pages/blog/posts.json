@@ -173,5 +173,54 @@
     "description": "Direct means no referrer and no campaign tag. Bookmarks, typed addresses, and untagged app links share that row.",
     "date": "2026-12-11",
     "publishDate": "2026-12-11"
+  },
+  {
+    "slug": "track-clicks-to-other-sites-and-downloads",
+    "title": "Track Clicks to Other Sites and File Downloads",
+    "description": "Links to other websites and file downloads are counted on every plan. Phone and email taps are separate. The query string on the address is not stored.",
+    "date": "2026-12-12",
+    "publishDate": "2026-12-12"
+  },
+  {
+    "slug": "find-missing-pages-people-opened",
+    "title": "Find the Missing Pages People Tried to Open",
+    "description": "A missing page is marked when its title says 404 or not found, or it has a pulzivo:404 meta tag. A custom sorry title is only a page view.",
+    "date": "2026-12-13",
+    "publishDate": "2026-12-13"
+  },
+  {
+    "slug": "see-what-people-search-on-your-site",
+    "title": "See What People Search for on Your Website",
+    "description": "Searches that put q, s, query, or search in the URL are listed on every plan. The term is lowercased, and an email in it is replaced.",
+    "date": "2026-12-14",
+    "publishDate": "2026-12-14"
+  },
+  {
+    "slug": "see-if-visitors-use-a-phone",
+    "title": "See If People Open Your Site on a Phone",
+    "description": "Screen width is grouped on every plan. The desktop, mobile, and tablet bar is on Starter and follows the browser’s own description.",
+    "date": "2026-12-15",
+    "publishDate": "2026-12-15"
+  },
+  {
+    "slug": "which-country-website-visitors-are-in",
+    "title": "See Which Country Your Website Visitors Are In",
+    "description": "The country list is page views on Starter. The country comes from the browser timezone, not a GPS pin and not a city.",
+    "date": "2026-12-16",
+    "publishDate": "2026-12-16"
+  },
+  {
+    "slug": "set-a-simple-goal-on-a-small-site",
+    "title": "Set a Simple Goal for a Small Business Website",
+    "description": "Add a thank-you page path or an event name. The rate is page-view visitors who also reached it. The goal list is kept in this browser.",
+    "date": "2026-12-17",
+    "publishDate": "2026-12-17"
+  },
+  {
+    "slug": "why-analytics-shows-no-visits",
+    "title": "Why Your Website Analytics Shows No Visits",
+    "description": "A zero page-view count means nothing arrived. Check the live script, the key, owner mode, Do Not Track, and debug mode.",
+    "date": "2026-12-18",
+    "publishDate": "2026-12-18"
   }
 ]
