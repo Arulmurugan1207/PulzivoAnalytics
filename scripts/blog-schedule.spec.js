@@ -355,6 +355,32 @@ test('no future-dated article appears in homepage links or the sitemap', () => {
   }
 });
 
+test('cover tones stay inside the brand palette and dates format without changing the calendar day', () => {
+  assert.equal(schedule.COVER_TONES, 8);
+  const seen = new Set();
+  for (const post of allPosts) {
+    const tone = schedule.coverTone(post.slug);
+    assert.equal(tone, schedule.coverTone(post.slug), post.slug);
+    assert.ok(Number.isInteger(tone) && tone >= 0 && tone < schedule.COVER_TONES, post.slug);
+    seen.add(tone);
+    assert.equal(schedule.coverSrc(post), '');
+    assert.equal(schedule.formatPublishDate(post.publishDate), schedule.formatPublishDate(post.date));
+  }
+  assert.ok(seen.size >= 4, `expected several tones, saw ${seen.size}`);
+  assert.equal(schedule.formatPublishDate('2026-10-29'), 'Oct 29, 2026');
+  assert.equal(schedule.formatPublishDate('2026-12-01'), 'Dec 1, 2026');
+  assert.equal(schedule.coverSrc({ image: '/images/post.webp' }), '/images/post.webp');
+  assert.equal(schedule.coverSrc({ cover: 'https://pulzivo.com/images/post.webp' }), 'https://pulzivo.com/images/post.webp');
+  assert.equal(schedule.coverSrc({ image: 'https://images.unsplash.com/photo' }), '');
+  assert.equal(schedule.coverSrc({ image: 'javascript:alert(1)' }), '');
+  const asOf = '2026-12-12';
+  const ordered = schedule.latestPosts(schedule.publishedPosts(allPosts, asOf), 8);
+  const styles = ordered.map((post) => schedule.coverStyle(post.slug));
+  assert.equal(new Set(styles).size, styles.length);
+  for (let i = 1; i < styles.length; i++) assert.notEqual(styles[i], styles[i - 1]);
+  assert.match(styles[0], /^radial-gradient\([\d.]+% [\d.]+% at [\d.]+% [\d.]+%, rgba\(255,255,255,0\.3\), transparent 54%\), radial-gradient\(/);
+});
+
 test('the blog index links every published post with a plain href', () => {
   for (const asOf of ['2026-11-20', '2026-11-22', '2026-11-27', '2026-12-04', '2026-12-11', '2026-12-18']) {
     const published = schedule.publishedPosts(allPosts, asOf);
@@ -368,6 +394,28 @@ test('the blog index links every published post with a plain href', () => {
       assert.equal(index.includes(`/blog/${post.slug}`), false, `${post.slug} leaked into the blog index as of ${asOf}`);
     }
   }
+});
+
+test('the blog index renders a card grid and keeps future posts out', () => {
+  const asOf = '2026-12-12';
+  const published = schedule.publishedPosts(allPosts, asOf);
+  const index = render(template, pages(asOf).find((page) => page.path === 'blog'), asOf);
+  const visible = visibleHtml(index);
+  assert.match(visible, /<h1>Blog<\/h1>/);
+  assert.match(visible, /Practical guides on simple, privacy-friendly web analytics\./);
+  assert.match(visible, /class="post-list"/);
+  assert.match(visible, /class="post-cover tone-[0-7]"/);
+  assert.match(visible, /style="background-image: radial-gradient\(/);
+  assert.doesNotMatch(visible, /<img[\s>]/);
+  const newest = schedule.latestPosts(published, published.length)[0];
+  assert.match(visible, new RegExp(`<a href="/blog/${newest.slug}">`));
+  assert.match(
+    visible,
+    new RegExp(`<time datetime="${newest.publishDate}">${schedule.formatPublishDate(newest.publishDate)}</time>`),
+  );
+  assert.match(visible, /min read/);
+  assert.equal(visible.includes('/blog/why-analytics-shows-no-visits'), false);
+  assert.equal(published.some((post) => post.slug === 'why-analytics-shows-no-visits'), false);
 });
 
 test('each article ends with related published posts and a soft start-free link', () => {
