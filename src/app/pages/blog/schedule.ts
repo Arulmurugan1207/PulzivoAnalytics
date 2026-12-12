@@ -126,8 +126,71 @@ function readingLabel(html: string): string {
   return `${readingMinutes(html)} min read`;
 }
 
+/** Brand cover gradients used by the blog index when a post has no image. */
+const COVER_TONES = 8;
+
+const COVER_STOPS = [
+  '#4338ca', '#6d28d9', '#1d4ed8', '#0f766e', '#047857', '#be185d',
+  '#9d174d', '#1e40af', '#0e7490', '#b45309', '#3730a3', '#5b21b6',
+];
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function hashSlug(slug: string): number {
+  let hash = 2166136261;
+  const text = String(slug || '');
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+/** Stable palette index for a slug. Same slug always lands on the same tone. */
+function coverTone(slug: string): number {
+  return hashSlug(slug) % COVER_TONES;
+}
+
+/**
+ * Unique brand gradient for a slug. Colors stay in the site palette and dark
+ * enough for white type. Angle and highlight position change per post so
+ * neighbors in the grid do not share one cover.
+ */
+function coverStyle(slug: string): string {
+  const hash = hashSlug(slug);
+  const a = COVER_STOPS[hash % COVER_STOPS.length];
+  let b = COVER_STOPS[(hash >>> 5) % COVER_STOPS.length];
+  if (b === a) b = COVER_STOPS[(hash + 5) % COVER_STOPS.length];
+  const angle = 128 + (hash % 64);
+  const spot = 78 + (hash % 22);
+  const y = hash % 34;
+  return [
+    `radial-gradient(${spot}% 78% at ${100 - (hash % 26)}% ${y}%, rgba(255,255,255,0.3), transparent 54%)`,
+    `radial-gradient(68% 62% at ${hash % 22}% 100%, rgba(15,23,42,0.2), transparent 52%)`,
+    `linear-gradient(${angle}deg, ${a}, ${b})`,
+  ].join(', ');
+}
+
+/** First-party cover only: a site path, or an https URL on pulzivo.com. */
+function coverSrc(post: { image?: string; cover?: string }): string {
+  const value = String(post?.image || post?.cover || '').trim();
+  if (value.startsWith('/') && !value.startsWith('//')) return value;
+  if (value.startsWith('https://pulzivo.com/')) return value;
+  return '';
+}
+
+/** Calendar day as "Oct 29, 2026". Unknown values are returned unchanged. */
+function formatPublishDate(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+  if (!match) return String(iso || '');
+  const month = MONTHS[Number(match[2]) - 1];
+  if (!month) return String(iso);
+  return `${month} ${Number(match[3])}, ${match[1]}`;
+}
+
 export {
   WORDS_PER_MINUTE,
+  COVER_TONES,
   asOfDate,
   torontoDate,
   shiftIsoDate,
@@ -141,4 +204,8 @@ export {
   wordCount,
   readingMinutes,
   readingLabel,
+  coverTone,
+  coverStyle,
+  coverSrc,
+  formatPublishDate,
 };
