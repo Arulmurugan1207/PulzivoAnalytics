@@ -28,10 +28,9 @@
   min-height: calc(100vh - 64px - var(--offer-bar-h, 0px));
 
   .blog-wrap {
-    max-width: 680px;
+    max-width: 920px;
     margin: 0 auto;
     padding: 0 1.25rem;
-    &.is-wide { max-width: 920px; }
   }
 
   .blog-intro {
@@ -52,38 +51,26 @@
     }
   }
 
-  .post-month + .post-month { margin-top: 1.6rem; }
-  .post-month h2 {
-    margin: 0 0 0.15rem;
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--muted);
-  }
-
   .post-list {
     list-style: none;
     padding: 0;
     margin: 0;
-    border-top: 1px solid var(--line);
-    li + li { border-top: 1px solid var(--line); }
+    li { border-bottom: 1px solid var(--line); }
     a {
       display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 1.25rem;
-      padding: 0.8rem 0.15rem;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.15rem;
+      padding: 0.7rem 0;
       color: var(--ink);
       text-decoration: none;
       font-weight: 600;
-      font-size: 1.05rem;
+      font-size: 1rem;
       line-height: 1.35;
       letter-spacing: -0.015em;
     }
-    .post-title { flex: 1; min-width: 0; }
+    .post-title { min-width: 0; }
     time {
-      flex: none;
       color: var(--muted);
       font-size: 0.8125rem;
       font-weight: 500;
@@ -96,32 +83,15 @@
       outline-offset: 2px;
       border-radius: 4px;
     }
-    &.is-columns {
-      @media (min-width: 720px) {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        column-gap: 2.75rem;
-        border-top: 0;
-        li { border-bottom: 1px solid var(--line); }
-        li + li { border-top: 0; }
-        a {
-          flex-direction: column;
-          align-items: flex-start;
-          gap: 0.15rem;
-          padding: 0.7rem 0;
-          font-size: 1rem;
-        }
-      }
+    @media (min-width: 720px) {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      column-gap: 2.75rem;
     }
   }
 }
 
-@media (max-width: 640px) {
-  .blog-index .post-list a {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.15rem;
-  }
+@media (max-width: 768px) {
   .blog-index { min-height: calc(100vh - 56px - var(--offer-bar-h, 0px)); }
 }
 

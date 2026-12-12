@@ -1,39 +1,18 @@
 <section class="blog-index">
-  <div class="blog-wrap" [class.is-wide]="layout === 'columns'">
+  <div class="blog-wrap">
     <header class="blog-intro">
       <h1>Blog</h1>
       <p class="lead">Practical guides on simple, privacy-friendly web analytics.</p>
     </header>
-
-    @if (layout === 'months') {
-      <div class="post-months">
-        @for (group of monthGroups; track group.key) {
-          <section class="post-month">
-            <h2>{{ group.label }}</h2>
-            <ul class="post-list">
-              @for (post of group.posts; track post.slug) {
-                <li>
-                  <a [routerLink]="['/blog', post.slug]">
-                    <span class="post-title">{{ post.title }}</span>
-                    <time [attr.datetime]="post.publishDate || post.date">{{ post.displayDate }}</time>
-                  </a>
-                </li>
-              }
-            </ul>
-          </section>
-        }
-      </div>
-    } @else {
-      <ul class="post-list" [class.is-columns]="layout === 'columns'">
-        @for (post of posts; track post.slug) {
-          <li>
-            <a [routerLink]="['/blog', post.slug]">
-              <span class="post-title">{{ post.title }}</span>
-              <time [attr.datetime]="post.publishDate || post.date">{{ post.displayDate }}</time>
-            </a>
-          </li>
-        }
-      </ul>
-    }
+    <ul class="post-list">
+      @for (post of posts; track post.slug) {
+        <li>
+          <a [routerLink]="['/blog', post.slug]">
+            <span class="post-title">{{ post.title }}</span>
+            <time [attr.datetime]="post.publishDate || post.date">{{ post.displayDate }}</time>
+          </a>
+        </li>
+      }
+    </ul>
   </div>
 </section>

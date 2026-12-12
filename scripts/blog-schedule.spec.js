@@ -391,6 +391,8 @@ test('the blog index is a title list and keeps future posts out', () => {
   assert.doesNotMatch(visible, /post-cover|post-card|radial-gradient|min read/);
   assert.doesNotMatch(visible, /<img[\s>]/);
   assert.doesNotMatch(visible, /<h2>December 2026<\/h2>/);
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'src/app/pages/blog/blog.ts'), 'utf8'), /queryParamMap|layout/);
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'src/app/pages/blog/blog.html'), 'utf8'), /layout/);
   const newest = schedule.latestPosts(published, published.length)[0];
   const title = newest.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   assert.match(visible, new RegExp(`<a href="/blog/${newest.slug}">[\\s\\S]*${title}`));
