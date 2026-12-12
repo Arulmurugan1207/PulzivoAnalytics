@@ -1,33 +1,39 @@
 <section class="blog-index">
-  <div class="blog-wrap">
+  <div class="blog-wrap" [class.is-wide]="layout === 'columns'">
     <header class="blog-intro">
       <h1>Blog</h1>
       <p class="lead">Practical guides on simple, privacy-friendly web analytics.</p>
     </header>
-    <ul class="post-list">
-      @for (post of posts; track post.slug) {
-        <li class="post-card">
-          <a [routerLink]="['/blog', post.slug]">
-            <span [class]="'post-cover tone-' + post.tone" [attr.style]="'background-image: ' + post.coverStyle" aria-hidden="true">
-              @if (post.image) {
-                <img [attr.src]="post.image" alt="" width="640" height="360" loading="lazy" decoding="async">
-              } @else {
-                <span class="post-brand">Pulzivo</span>
-                <span class="post-mark">{{ post.mark }}</span>
+
+    @if (layout === 'months') {
+      <div class="post-months">
+        @for (group of monthGroups; track group.key) {
+          <section class="post-month">
+            <h2>{{ group.label }}</h2>
+            <ul class="post-list">
+              @for (post of group.posts; track post.slug) {
+                <li>
+                  <a [routerLink]="['/blog', post.slug]">
+                    <span class="post-title">{{ post.title }}</span>
+                    <time [attr.datetime]="post.publishDate || post.date">{{ post.displayDate }}</time>
+                  </a>
+                </li>
               }
-            </span>
-            <span class="post-copy">
-              <h2>{{ post.title }}</h2>
-              <p>{{ post.description }}</p>
-              <span class="post-meta">
-                <time [attr.datetime]="post.publishDate || post.date">{{ post.displayDate }}</time>
-                <span class="reading-time">{{ post.minutes }} min read</span>
-                <span class="post-go" aria-hidden="true">Read</span>
-              </span>
-            </span>
-          </a>
-        </li>
-      }
-    </ul>
+            </ul>
+          </section>
+        }
+      </div>
+    } @else {
+      <ul class="post-list" [class.is-columns]="layout === 'columns'">
+        @for (post of posts; track post.slug) {
+          <li>
+            <a [routerLink]="['/blog', post.slug]">
+              <span class="post-title">{{ post.title }}</span>
+              <time [attr.datetime]="post.publishDate || post.date">{{ post.displayDate }}</time>
+            </a>
+          </li>
+        }
+      </ul>
+    }
   </div>
 </section>

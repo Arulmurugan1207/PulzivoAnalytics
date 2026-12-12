@@ -1,8 +1,7 @@
-import { Component } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, OnInit, inject } from '@angular/core';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import posts from './published-posts.json';
-import content from './published-content.json';
-import { coverSrc, coverStyle, coverTone, formatPublishDate, latestPosts, readingMinutes } from './schedule';
+import { formatPublishDate, latestPosts } from './schedule';
 
 type Post = {
   slug: string;
@@ -10,9 +9,15 @@ type Post = {
   description: string;
   date: string;
   publishDate?: string;
-  image?: string;
-  cover?: string;
+  displayDate: string;
 };
+
+type Layout = 'list' | 'months' | 'columns';
+
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
 
 @Component({
   selector: 'app-blog',
@@ -20,14 +25,33 @@ type Post = {
   templateUrl: './blog.html',
   styleUrl: './blog.scss',
 })
-export class Blog {
-  readonly posts = latestPosts(posts as Post[], (posts as Post[]).length).map((post) => ({
+export class Blog implements OnInit {
+  private readonly route = inject(ActivatedRoute);
+
+  /** Default is the single-column list. `?layout=months` and `?layout=columns` are previews. */
+  layout: Layout = 'list';
+
+  readonly posts: Post[] = latestPosts(posts, posts.length).map((post) => ({
     ...post,
-    minutes: readingMinutes((content as Record<string, string>)[post.slug] || ''),
-    tone: coverTone(post.slug),
-    coverStyle: coverStyle(post.slug),
-    mark: (post.title || 'P').trim().charAt(0).toUpperCase(),
     displayDate: formatPublishDate(post.publishDate || post.date || ''),
-    image: coverSrc(post),
   }));
+
+  ngOnInit() {
+    const value = this.route.snapshot.queryParamMap.get('layout');
+    if (value === 'months' || value === 'columns' || value === 'list') this.layout = value;
+  }
+
+  get monthGroups() {
+    const groups: { key: string; label: string; posts: Post[] }[] = [];
+    for (const post of this.posts) {
+      const iso = post.publishDate || post.date || '';
+      const key = iso.slice(0, 7);
+      const month = Number(iso.slice(5, 7));
+      const label = MONTHS[month - 1] ? `${MONTHS[month - 1]} ${iso.slice(0, 4)}` : key;
+      const last = groups[groups.length - 1];
+      if (last && last.key === key) last.posts.push(post);
+      else groups.push({ key, label, posts: [post] });
+    }
+    return groups;
+  }
 }
