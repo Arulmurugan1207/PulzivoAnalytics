@@ -188,8 +188,9 @@ test('existing posts show a computed reading time in the prerendered header', ()
   assert.match(html, new RegExp(`<span class="reading-time">${label}</span>`));
   assert.match(html, /<time datetime="2026-10-29">2026-10-29<\/time>/);
   const index = render(template, pages('2026-11-20').find((item) => item.path === 'blog'), '2026-11-20');
-  assert.match(index, new RegExp(label.replace(' ', ' ')));
-  assert.match(index, /min read/);
+  const indexBody = visibleHtml(index);
+  assert.match(indexBody, /<time datetime="2026-10-29">Oct 29, 2026<\/time>/);
+  assert.doesNotMatch(indexBody, /min read/);
 });
 
 test('the Angular snapshot committed for 2026-11-20 omits future posts', () => {
@@ -209,7 +210,8 @@ test('the Angular snapshot committed for 2026-11-20 omits future posts', () => {
   assert.match(routes, /published-posts\.json/);
   assert.doesNotMatch(routes, /blog\/posts\.json/);
   assert.match(blog, /published-posts\.json/);
-  assert.match(blog, /readingMinutes/);
+  assert.match(blog, /formatPublishDate/);
+  assert.match(blog, /latestPosts/);
   assert.match(post, /published-content\.json/);
   assert.doesNotMatch(post, /posts-content\.json/);
 });
@@ -355,30 +357,12 @@ test('no future-dated article appears in homepage links or the sitemap', () => {
   }
 });
 
-test('cover tones stay inside the brand palette and dates format without changing the calendar day', () => {
-  assert.equal(schedule.COVER_TONES, 8);
-  const seen = new Set();
+test('publish dates format without changing the calendar day', () => {
   for (const post of allPosts) {
-    const tone = schedule.coverTone(post.slug);
-    assert.equal(tone, schedule.coverTone(post.slug), post.slug);
-    assert.ok(Number.isInteger(tone) && tone >= 0 && tone < schedule.COVER_TONES, post.slug);
-    seen.add(tone);
-    assert.equal(schedule.coverSrc(post), '');
     assert.equal(schedule.formatPublishDate(post.publishDate), schedule.formatPublishDate(post.date));
   }
-  assert.ok(seen.size >= 4, `expected several tones, saw ${seen.size}`);
   assert.equal(schedule.formatPublishDate('2026-10-29'), 'Oct 29, 2026');
   assert.equal(schedule.formatPublishDate('2026-12-01'), 'Dec 1, 2026');
-  assert.equal(schedule.coverSrc({ image: '/images/post.webp' }), '/images/post.webp');
-  assert.equal(schedule.coverSrc({ cover: 'https://pulzivo.com/images/post.webp' }), 'https://pulzivo.com/images/post.webp');
-  assert.equal(schedule.coverSrc({ image: 'https://images.unsplash.com/photo' }), '');
-  assert.equal(schedule.coverSrc({ image: 'javascript:alert(1)' }), '');
-  const asOf = '2026-12-12';
-  const ordered = schedule.latestPosts(schedule.publishedPosts(allPosts, asOf), 8);
-  const styles = ordered.map((post) => schedule.coverStyle(post.slug));
-  assert.equal(new Set(styles).size, styles.length);
-  for (let i = 1; i < styles.length; i++) assert.notEqual(styles[i], styles[i - 1]);
-  assert.match(styles[0], /^radial-gradient\([\d.]+% [\d.]+% at [\d.]+% [\d.]+%, rgba\(255,255,255,0\.3\), transparent 54%\), radial-gradient\(/);
 });
 
 test('the blog index links every published post with a plain href', () => {
@@ -396,7 +380,7 @@ test('the blog index links every published post with a plain href', () => {
   }
 });
 
-test('the blog index renders a card grid and keeps future posts out', () => {
+test('the blog index is a title list and keeps future posts out', () => {
   const asOf = '2026-12-12';
   const published = schedule.publishedPosts(allPosts, asOf);
   const index = render(template, pages(asOf).find((page) => page.path === 'blog'), asOf);
@@ -404,16 +388,19 @@ test('the blog index renders a card grid and keeps future posts out', () => {
   assert.match(visible, /<h1>Blog<\/h1>/);
   assert.match(visible, /Practical guides on simple, privacy-friendly web analytics\./);
   assert.match(visible, /class="post-list"/);
-  assert.match(visible, /class="post-cover tone-[0-7]"/);
-  assert.match(visible, /style="background-image: radial-gradient\(/);
+  assert.doesNotMatch(visible, /post-cover|post-card|radial-gradient|min read/);
   assert.doesNotMatch(visible, /<img[\s>]/);
+  assert.doesNotMatch(visible, /<h2>December 2026<\/h2>/);
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'src/app/pages/blog/blog.ts'), 'utf8'), /queryParamMap|layout/);
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'src/app/pages/blog/blog.html'), 'utf8'), /layout/);
   const newest = schedule.latestPosts(published, published.length)[0];
-  assert.match(visible, new RegExp(`<a href="/blog/${newest.slug}">`));
+  const title = newest.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(visible, new RegExp(`<a href="/blog/${newest.slug}">[\\s\\S]*${title}`));
   assert.match(
     visible,
     new RegExp(`<time datetime="${newest.publishDate}">${schedule.formatPublishDate(newest.publishDate)}</time>`),
   );
-  assert.match(visible, /min read/);
+  assert.equal(visible.includes(newest.description), false);
   assert.equal(visible.includes('/blog/why-analytics-shows-no-visits'), false);
   assert.equal(published.some((post) => post.slug === 'why-analytics-shows-no-visits'), false);
 });
