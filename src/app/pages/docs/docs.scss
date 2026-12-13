@@ -408,7 +408,7 @@ $mono: ui-monospace, SFMono-Regular, Menlo, Monaco, 'Roboto Mono', monospace;
 
   &:last-child { border-bottom: none; }
 
-  h1 {
+  h1, h2.doc-title {
     font-size: 1.75rem;
     font-weight: 700;
     color: $text;
@@ -930,7 +930,7 @@ $mono: ui-monospace, SFMono-Regular, Menlo, Monaco, 'Roboto Mono', monospace;
     padding: 1.5rem 1rem;
   }
 
-  .doc-section h1 { font-size: 1.4rem; }
+  .doc-section h1, .doc-section h2.doc-title { font-size: 1.4rem; }
 
   .step-item {
     flex-direction: column;
@@ -1001,7 +1001,7 @@ $mono: ui-monospace, SFMono-Regular, Menlo, Monaco, 'Roboto Mono', monospace;
   align-items: center;
   gap: 0.625rem;
 
-  h1 { margin: 0; flex: 1; }
+  h1, h2.doc-title { margin: 0; flex: 1; }
 }
 
 .anchor-btn {

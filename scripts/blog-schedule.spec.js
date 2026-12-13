@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { loadExportedValues } = require('./angular-static');
-const { pages, buildSitemap, render } = require('./prerender-seo');
+const { pages, buildSitemap, render, renderNotFound } = require('./prerender-seo');
 const { publishedBundle } = require('./write-published-posts');
 
 const ROOT = path.join(__dirname, '..');
@@ -403,6 +403,61 @@ test('the blog index is a title list and keeps future posts out', () => {
   assert.equal(visible.includes(newest.description), false);
   assert.equal(visible.includes('/blog/why-analytics-shows-no-visits'), false);
   assert.equal(published.some((post) => post.slug === 'why-analytics-shows-no-visits'), false);
+});
+
+test('topic groups name real posts once, and install guides link to each other', () => {
+  const slugs = new Set(allPosts.map((post) => post.slug));
+  const seen = new Set();
+  assert.ok(schedule.TOPIC_GROUPS.length >= 2);
+  for (const group of schedule.TOPIC_GROUPS) {
+    assert.ok(group.length >= 2, group.join(','));
+    for (const slug of group) {
+      assert.equal(slugs.has(slug), true, slug);
+      assert.equal(seen.has(slug), false, `duplicate topic slug ${slug}`);
+      seen.add(slug);
+    }
+  }
+  const published = schedule.publishedPosts(allPosts, '2026-12-18');
+  const related = schedule.relatedPosts(published, 'add-analytics-to-wordpress-without-google', 3)
+    .map((post) => post.slug);
+  assert.deepEqual(related.slice(0, 2), [
+    'analytics-script-on-wix-squarespace-webflow',
+    'add-analytics-to-shopify-without-ga4',
+  ]);
+});
+
+test('posts carry breadcrumbs and product markup stays on home and pricing', () => {
+  const home = render(template, pages('2026-11-20').find((page) => page.path === ''), '2026-11-20');
+  const pricing = render(template, pages('2026-11-20').find((page) => page.path === 'pricing'), '2026-11-20');
+  const features = render(template, pages('2026-11-20').find((page) => page.path === 'features'), '2026-11-20');
+  const post = pages('2026-11-20').find((page) => page.post);
+  const article = render(template, post, '2026-11-20');
+  assert.match(home, /"@type": "SoftwareApplication"/);
+  assert.match(pricing, /"@type": "SoftwareApplication"/);
+  assert.doesNotMatch(features, /"@type": "SoftwareApplication"/);
+  assert.doesNotMatch(article, /"@type": "SoftwareApplication"/);
+  assert.doesNotMatch(home, /SearchAction/);
+  assert.match(article, /"@type":\s*"BlogPosting"/);
+  assert.match(article, /"image":\["https:\/\/pulzivo\.com\/og-image\.png"\]/);
+  assert.match(article, /"@type": "BreadcrumbList"/);
+  assert.match(article, /"name": "Home"/);
+  assert.match(article, /"name": "Blog"/);
+  const visible = visibleHtml(article);
+  assert.match(visible, /<nav class="post-crumb" aria-label="Breadcrumb">/);
+  assert.match(visible, new RegExp(`<span aria-current="page">${post.post.title}</span>`));
+  assert.match(visible, /<a href="\/features">Features<\/a>/);
+  assert.match(visible, /<a href="\/pricing">Pricing<\/a>/);
+  const missing = renderNotFound(template);
+  assert.match(missing, /<title>Page not found \| Pulzivo Analytics<\/title>/);
+  assert.match(missing, /<meta name="robots" content="noindex, follow">/);
+  assert.match(missing, /<meta name="pulzivo:404" content="true">/);
+  assert.match(missing, /<h1>Page not found<\/h1>/);
+  assert.doesNotMatch(missing, /<link rel="canonical"/);
+  assert.doesNotMatch(missing, /application\/ld\+json/);
+  assert.doesNotMatch(missing, /SearchAction/);
+  assert.doesNotMatch(buildSitemap('2026-11-20'), /404\.html/);
+  const terms = pages('2026-11-20').find((page) => page.path === 'terms');
+  assert.ok(terms.description.length >= 120 && terms.description.length <= 160, terms.description.length);
 });
 
 test('each article ends with related published posts and a soft start-free link', () => {

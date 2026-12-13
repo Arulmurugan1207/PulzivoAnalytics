@@ -108,6 +108,7 @@ async function verifyDeployedSite({ origin, distDir, stamp = Date.now() }) {
     ...GOOGLE_VERIFICATION_FILES.map((file) => `/${file}`),
     '/pulzivo-should-not-exist.html',
     '/pulzivo-should-not-exist.php',
+    '/pulzivo-should-not-exist',
   ];
   for (const probe of probes) {
     const requestUrl = cacheBust(`${root}${probe}`, stamp);

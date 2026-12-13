@@ -39,6 +39,8 @@ test('prerendered /login is noindex, has next-step links, and stays out of the s
   const html = renderAuth(template, login);
   assert.match(html, /<title>Sign In \| Pulzivo Analytics<\/title>/);
   assert.match(html, /<meta name="robots" content="noindex, follow">/);
+  assert.doesNotMatch(html, /"@type": "FAQPage"/);
+  assert.doesNotMatch(html, /"@type": "SoftwareApplication"/);
   assert.match(html, /<link rel="canonical" href="https:\/\/pulzivo\.com\/login">/);
   assert.match(html, /<h1[^>]*>Sign in<\/h1>/);
   for (const href of ['/', '/signup', '/pricing', '/blog/pulzivo-launch-offer', '/contact', '/login?forgot=1']) {

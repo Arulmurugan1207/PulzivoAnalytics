@@ -33,7 +33,7 @@
                   <i class="pi pi-send"></i>
                 </div>
                 <div>
-                  <h3>Get in Touch</h3>
+                  <h2>Get in Touch</h2>
                   <p>Choose your preferred way to reach us</p>
                 </div>
               </div>
@@ -46,7 +46,7 @@
                     <i class="pi" [ngClass]="method.icon"></i>
                   </div>
                   <div class="method-content">
-                    <h4>{{ method.title }}</h4>
+                    <h3>{{ method.title }}</h3>
                     @if (method.link) {
                       <a [href]="method.link" class="method-link"
                          [target]="method.link.startsWith('http') ? '_blank' : '_self'"
@@ -72,7 +72,7 @@
                   <i class="pi pi-wrench"></i>
                 </div>
                 <div>
-                  <h3>How We Can Help</h3>
+                  <h2>How We Can Help</h2>
                   <p>Expert support for all your needs</p>
                 </div>
               </div>
@@ -85,7 +85,7 @@
                     <i class="pi" [ngClass]="feature.icon"></i>
                   </div>
                   <div class="feature-content">
-                    <h4>{{ feature.title }}</h4>
+                    <h3>{{ feature.title }}</h3>
                     <p>{{ feature.description }}</p>
                   </div>
                 </div>

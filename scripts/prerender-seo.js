@@ -16,7 +16,8 @@
  * output comes from buildSitemap() — post date for articles, build date for pages.
  *
  * Apache serves these via public/.htaccess (DirectorySlash Off + route/index.html
- * rewrite); dashboard and other app routes fall back to the SPA index.html.
+ * rewrite). signup, register, reset-password, dashboard, demo, and share stay
+ * on the SPA shell. Every other missing path is 404.html with status 404.
  * /login and /signin are prerendered with noindex and are not in the sitemap.
  *
  * Usage: node scripts/prerender-seo.js            (prerender into dist)
@@ -180,8 +181,9 @@ function staticBody(page, asOf) {
           .join('')}</ul></nav>`
       : '';
     const cta =
-      '<aside class="post-cta"><h2>Start free</h2><p>One script tag. No cookies, no personal data collected by default. The free plan includes 10,000 events a month, and you don’t need a credit card.</p><a href="/signup">Start free</a></aside>';
-    inner = `<article class="prerendered"><p><a href="/blog">Blog</a></p><h1>${esc(p.title)}</h1><p class="post-meta"><time datetime="${esc(day)}">${esc(p.date)}</time> <span class="reading-time">${esc(label)}</span></p>${html}${relatedHtml}${cta}</article>`;
+      '<aside class="post-cta"><h2>Start free</h2><p>One script tag. No cookies, no personal data collected by default. The free plan includes 10,000 events a month, and you don’t need a credit card.</p><a href="/signup">Start free</a><p class="post-cta-links"><a href="/features">Features</a><a href="/pricing">Pricing</a></p></aside>';
+    const crumb = `<nav class="post-crumb" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/blog">Blog</a></li><li><span aria-current="page">${esc(p.title)}</span></li></ol></nav>`;
+    inner = `<article class="prerendered">${crumb}<h1>${esc(p.title)}</h1><p class="post-meta"><time datetime="${esc(day)}">${esc(p.date)}</time> <span class="reading-time">${esc(label)}</span></p>${html}${relatedHtml}${cta}</article>`;
   } else {
     const rendered = renderMarketingPage(page.path) || '<div class="prerendered"></div>';
     inner = rendered.replace(/^<div class="prerendered">/, '').replace(/<\/div>\s*$/, '');
@@ -206,6 +208,31 @@ function faqEntries(page) {
 function ldScript(data) {
   const json = JSON.stringify(data, null, 2).replace(/</g, '\\u003c');
   return `<script type="application/ld+json">\n${json}\n</script>`;
+}
+
+function stripLd(html, types) {
+  return html.replace(/<script type="application\/ld\+json">([\s\S]*?)<\/script>\s*/g, (full, json) => {
+    try {
+      const data = JSON.parse(json);
+      if (types.has(data['@type'])) return '';
+    } catch {
+      /* keep blocks that are not JSON */
+    }
+    return full;
+  });
+}
+
+function breadcrumbLd(items) {
+  return ldScript({
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((item, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      name: item.name,
+      item: item.item,
+    })),
+  });
 }
 
 function offerFromPlan(plan) {
@@ -319,18 +346,30 @@ function render(template, page, asOf) {
   }
   if (page.post) {
     html = setMeta(html, 'property', 'og:type', 'article');
+    const published = page.post.publishDate || page.post.date;
     const ld = {
       '@context': 'https://schema.org',
       '@type': 'BlogPosting',
       headline: page.post.title,
       description: page.post.description,
-      datePublished: page.post.publishDate || page.post.date,
-      dateModified: page.post.publishDate || page.post.date,
+      image: [`${ORIGIN}/og-image.png`],
+      datePublished: published,
+      dateModified: published,
       mainEntityOfPage: url,
-      author: { '@id': `${ORIGIN}/#organization` },
+      url,
+      author: { '@type': 'Organization', '@id': `${ORIGIN}/#organization`, name: SITE },
       publisher: { '@id': `${ORIGIN}/#organization` },
     };
-    html = html.replace('</head>', `<script type="application/ld+json">${JSON.stringify(ld)}</script>\n</head>`);
+    const crumbs = breadcrumbLd([
+      { name: 'Home', item: `${ORIGIN}/` },
+      { name: 'Blog', item: `${ORIGIN}/blog` },
+      { name: page.post.title, item: url },
+    ]);
+    html = html.replace('</head>', `<script type="application/ld+json">${JSON.stringify(ld)}</script>\n${crumbs}\n</head>`);
+  }
+  // Product markup belongs on the pages that describe the product.
+  if (page.path !== '' && page.path !== 'pricing') {
+    html = stripLd(html, new Set(['SoftwareApplication']));
   }
   const body = staticBody(page, asOf) + siteNav(asOf);
   html = html.replace(/<app-root><\/app-root>/, () => `<app-root>${body}</app-root>`);
@@ -394,7 +433,31 @@ function renderAuth(template, page) {
   html = setMeta(html, 'name', 'twitter:title', page.title);
   html = setMeta(html, 'name', 'twitter:description', page.description);
   html = html.replace(/<link rel="canonical" href="[^"]*">/, `<link rel="canonical" href="${url}">`);
+  // The sign-in shell is not the homepage: drop FAQ and product markup that
+  // the visible form does not contain.
+  html = stripLd(html, new Set(['FAQPage', 'SoftwareApplication']));
   const body = authBody();
+  html = html.replace(/<app-root><\/app-root>/, () => `<app-root>${body}</app-root>`);
+  return html;
+}
+
+function renderNotFound(template) {
+  const title = 'Page not found | Pulzivo Analytics';
+  const description = 'That page is not on pulzivo.com. Visit the home page, features, pricing, docs, or the blog.';
+  let html = template;
+  html = html.replace(/<title>[\s\S]*?<\/title>/, `<title>${esc(title)}</title>`);
+  html = setMeta(html, 'name', 'description', description);
+  html = setMeta(html, 'name', 'robots', 'noindex, follow');
+  html = setMeta(html, 'property', 'og:title', title);
+  html = setMeta(html, 'property', 'og:description', description);
+  html = setMeta(html, 'property', 'og:url', `${ORIGIN}/404.html`);
+  html = setMeta(html, 'name', 'twitter:title', title);
+  html = setMeta(html, 'name', 'twitter:description', description);
+  html = setMeta(html, 'name', 'twitter:url', `${ORIGIN}/404.html`);
+  html = html.replace(/\s*<link rel="canonical" href="[^"]*">/, '');
+  html = stripLd(html, new Set(['WebSite', 'Organization', 'ItemList', 'SoftwareApplication', 'FAQPage']));
+  html = html.replace('</head>', '  <meta name="pulzivo:404" content="true">\n</head>');
+  const body = `<div class="prerendered">${staticHeader()}<main class="not-found"><h1>Page not found</h1><p>That address is not on pulzivo.com.</p><nav aria-label="Popular pages"><a href="/">Home</a> <a href="/features">Features</a> <a href="/pricing">Pricing</a> <a href="/docs">Docs</a> <a href="/blog">Blog</a> <a href="/contact">Contact</a></nav></main>${staticFooter()}</div>`;
   html = html.replace(/<app-root><\/app-root>/, () => `<app-root>${body}</app-root>`);
   return html;
 }
@@ -423,6 +486,8 @@ function main() {
     console.log(`prerendered /${page.path} -> ${path.relative(ROOT, file)}`);
   }
   fs.writeFileSync(path.join(OUT, 'sitemap.xml'), buildSitemap(new Date().toISOString().slice(0, 10)));
+  fs.writeFileSync(path.join(OUT, '404.html'), renderNotFound(template));
+  console.log(`prerendered /404.html -> ${path.relative(ROOT, path.join(OUT, '404.html'))}`);
   // Angular's asset copy skips dotfiles, so the docroot .htaccess has to be
   // placed in the build output explicitly. The deploy workflow copies it again.
   const htaccess = path.join(ROOT, 'public', '.htaccess');
@@ -430,5 +495,5 @@ function main() {
   console.log(`copied .htaccess -> ${path.relative(ROOT, path.join(OUT, '.htaccess'))}`);
 }
 
-module.exports = { pages, buildSitemap, render, renderAuth, AUTH_PAGES, canonicalFor, visiblePosts };
+module.exports = { pages, buildSitemap, render, renderAuth, renderNotFound, AUTH_PAGES, canonicalFor, visiblePosts };
 if (require.main === module) main();

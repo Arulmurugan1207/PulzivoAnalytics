@@ -439,6 +439,10 @@ test('/docs is in the sitemap, prerendered, and linked from the visible nav and 
   assert.match(html, /<title>Documentation — Install &amp; Track Events \| Pulzivo Analytics<\/title>/);
   assert.match(html, /<link rel="canonical" href="https:\/\/pulzivo\.com\/docs">/);
   assert.match(html, /<h1\b[^>]*>[\s\S]*Getting Started[\s\S]*<\/h1>/);
+  const docsVisibleStart = html.indexOf('<div class="prerendered">');
+  const docsHiddenStart = html.indexOf('<nav class="prerendered-nav');
+  const docsVisible = html.slice(docsVisibleStart, docsHiddenStart);
+  assert.equal((docsVisible.match(/<h1\b/gi) || []).length, 1, 'docs prerender should have one h1');
   assert.doesNotMatch(html, /(?<![0-9])5\s*[Kk][Bb]\b/);
   const header = fs.readFileSync(path.join(ROOT, 'src/app/layout/header/header.ts'), 'utf8');
   const footer = fs.readFileSync(path.join(ROOT, 'src/app/layout/footer/footer.html'), 'utf8');
