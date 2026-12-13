@@ -172,13 +172,16 @@ test('server-side scripts and unknown html do not fall through to the SPA', () =
   const php = htaccess.indexOf('php\\d*|phtml|phar|phps');
   const google = htaccess.indexOf('google[^/]*\\.html$');
   const missingHtml = htaccess.indexOf('RewriteRule \\.html?$ - [R=404,L,NC]');
-  const spa = htaccess.indexOf('RewriteRule . index.html [L]');
+  const spa = htaccess.indexOf('RewriteRule ^(signup|register|reset-password|dashboard|demo|share)(/.*)?$ index.html [L]');
+  const unknown = htaccess.indexOf('RewriteRule . - [R=404,L]');
   assert.ok(php > 0 && php < spa, 'php denial must run before the SPA fallback');
   assert.ok(google > 0 && google < spa, 'google*.html denial must run before the SPA fallback');
   assert.ok(missingHtml > 0 && missingHtml < spa, 'missing html 404 must run before the SPA fallback');
+  assert.ok(spa > 0 && unknown > spa, 'unknown paths 404 after known app routes are rewritten');
   assert.match(htaccess, /RemoveHandler \.php/);
   assert.match(htaccess, /Header set X-Robots-Tag "noindex, nofollow" env=REDIRECT_PZ_NOINDEX/);
-  assert.match(htaccess, /ErrorDocument 404 "Not Found"/);
+  assert.match(htaccess, /ErrorDocument 404 \/404\.html/);
+  assert.match(htaccess, /RewriteRule \^404\\\.html\$ - \[L\]/);
   // Existing behaviour the rest of the site depends on.
   assert.match(htaccess, /DirectorySlash Off/);
   assert.match(htaccess, /RewriteRule \^sitemap\\\.xml\$ - \[L\]/);

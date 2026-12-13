@@ -2,8 +2,9 @@
 # Static files (sitemap.xml, robots.txt, hashed assets) are served as-is.
 # Public marketing routes are prerendered at build time to <route>/index.html
 # (scripts/prerender-seo.js) and served without a trailing slash.
-# Unknown extensionless paths (dashboard, auth, demo, share) fall through to
-# the SPA index.html. Unknown .html/.php paths do not: they 404.
+# signup, register, reset-password, dashboard, demo, and share stay on the SPA
+# shell. Every other missing path returns 404.html with status 404.
+# /login and /signin are prerendered files. Unknown .html/.php paths 404.
 
 # Don't 301 /pricing -> /pricing/ just because a prerendered directory exists;
 # canonical URLs have no trailing slash.
@@ -14,9 +15,9 @@ DirectoryIndex index.html
 # leaves FollowSymLinks alone, which RewriteEngine needs.
 Options -Indexes -MultiViews -ExecCGI
 
-# A quoted string, not a URL. A URL error document would be routed through the
-# SPA fallback below and unknown files would come back as 200 index.html.
-ErrorDocument 404 "Not Found"
+# 404.html is a real file and is excluded from the rewrites below, so the
+# error document is not turned back into the homepage.
+ErrorDocument 404 /404.html
 ErrorDocument 403 "Forbidden"
 
 RewriteEngine On
@@ -91,9 +92,10 @@ RewriteRule (^|/)google[^/]*\.html$ - [R=404,L,NC]
   RewriteRule ^(pricing|features|docs|blog|blog/[a-z0-9-]+|why-pulzivo|use-cases|contact|privacy|terms|ga4-alternative|cookieless-analytics|compare/[a-z0-9-]+|tools/utm-builder)?$ - [E=Cache-Control:max-age=600]
 </IfModule>
 
-# Never rewrite SEO files to the Angular app
+# Never rewrite SEO files or the error document to the Angular app
 RewriteRule ^sitemap\.xml$ - [L]
 RewriteRule ^robots\.txt$ - [L]
+RewriteRule ^404\.html$ - [L]
 
 # One free tool ships for now. /tools is the UTM builder, not its own page.
 RewriteRule ^tools/?$ https://pulzivo.com/tools/utm-builder [R=301,L]
@@ -114,12 +116,17 @@ RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule \.html?$ - [R=404,L,NC]
 
-# Everything else that isn't a real file: SPA fallback.
-# A path that still looks like HTML or a server script never becomes index.html.
+# App routes that are not prerendered files stay on the SPA shell.
+# /login and /signin are prerendered directories and are served above.
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
-RewriteCond %{REQUEST_URI} !\.(?:html?|php\d*|phtml|phar|phps|cgi|pl|py|asp|aspx|jsp|shtml)(?:\?|$) [NC]
-RewriteRule . index.html [L]
+RewriteRule ^(signup|register|reset-password|dashboard|demo|share)(/.*)?$ index.html [L]
+
+# Unknown paths are a real 404. Serving index.html here made every typo
+# a second copy of the homepage (200, indexable, canonical to /).
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . - [R=404,L]
 
 <IfModule mod_mime.c>
   AddType application/xml .xml

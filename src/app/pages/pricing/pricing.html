@@ -42,6 +42,7 @@
   <!-- Pricing Cards -->
   <section class="plans-section" id="plans">
     <div class="container">
+      <h2 class="visually-hidden">Plans</h2>
       <div class="plans-grid">
         @for (plan of plans; track plan.type) {
           <div class="plan-card" [class.popular]="plan.popular" [class.current]="isCurrentPlan(plan)">
@@ -124,6 +125,7 @@
   <!-- Comparison Table -->
   <section class="compare-section" id="compare">
     <div class="container">
+      <h2 class="visually-hidden">Compare plans</h2>
       <div class="compare-table-wrap">
         <table class="compare-table">
           <thead>
@@ -191,7 +193,7 @@
       <div class="help-container">
         <div class="help-header">
           <i class="pi pi-question-circle"></i>
-          <h4>Need help choosing?</h4>
+          <h2>Need help choosing?</h2>
           <p>Not sure which plan fits your needs? We can help.</p>
         </div>
 
@@ -199,7 +201,7 @@
           <div class="help-point">
             <div class="point-icon"><i class="pi pi-code"></i></div>
             <div class="point-content">
-              <h6>Side projects</h6>
+              <h3>Side projects</h3>
               <p>The <strong>Free</strong> plan is perfect for personal sites, experiments, and getting started with analytics.</p>
             </div>
           </div>
@@ -207,7 +209,7 @@
           <div class="help-point">
             <div class="point-icon"><i class="pi pi-bolt"></i></div>
             <div class="point-content">
-              <h6>Small sites &amp; creators</h6>
+              <h3>Small sites &amp; creators</h3>
               <p><strong>Starter</strong> gives you 100K events, 2 websites, 6-month retention, session analytics, UTM attribution, and email support at @if (launchOffer.active) { <s>$9/mo</s> {{ planPriceLabel(9, 'month', launchOffer.percent) }} for the first 12 months. } @else { $9/mo. } Custom events are included on Free.</p>
             </div>
           </div>
@@ -215,7 +217,7 @@
           <div class="help-point">
             <div class="point-icon"><i class="pi pi-chart-line"></i></div>
             <div class="point-content">
-              <h6>Growing businesses</h6>
+              <h3>Growing businesses</h3>
               <p><strong>Pro</strong> unlocks the full analytics suite — scroll depth, sessions, entry/exit pages, unique visitors, geographic data, UTM attribution, and CSV exports at @if (launchOffer.active) { <s>$29/mo</s> {{ planPriceLabel(29, 'month', launchOffer.percent) }} for the first 12 months. } @else { $29/mo. }</p>
             </div>
           </div>
@@ -223,7 +225,7 @@
           <div class="help-point">
             <div class="point-icon"><i class="pi pi-globe"></i></div>
             <div class="point-content">
-              <h6>Enterprise-grade</h6>
+              <h3>Enterprise-grade</h3>
               <p><strong>Enterprise</strong> adds form tracking, error monitoring, Web Vitals, rage/dead click detection, heatmap data, tooltip UX insights, browser/OS detection, API access, and priority support at @if (launchOffer.active) { <s>$99/mo</s> {{ planPriceLabel(99, 'month', launchOffer.percent) }} for the first 12 months. } @else { $99/mo. }</p>
             </div>
           </div>

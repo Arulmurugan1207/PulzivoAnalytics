@@ -19,8 +19,14 @@ type Post = {
   template: `
     <article class="blog post">
       <div class="container">
-        <a class="back" routerLink="/blog">← All articles</a>
         @if (post) {
+          <nav class="post-crumb" aria-label="Breadcrumb">
+            <ol>
+              <li><a routerLink="/">Home</a></li>
+              <li><a routerLink="/blog">Blog</a></li>
+              <li><span aria-current="page">{{ post.title }}</span></li>
+            </ol>
+          </nav>
           <h1>{{ post.title }}</h1>
           <p class="post-meta">
             <time [attr.datetime]="post.publishDate || post.date">{{ post.date }}</time>
@@ -41,6 +47,7 @@ type Post = {
             <h2>Start free</h2>
             <p>One script tag. No cookies, no personal data collected by default. The free plan includes 10,000 events a month, and you don’t need a credit card.</p>
             <a routerLink="/signup" (click)="trackStart()">Start free</a>
+            <p class="post-cta-links"><a routerLink="/features">Features</a><a routerLink="/pricing">Pricing</a></p>
           </aside>
         }
       </div>

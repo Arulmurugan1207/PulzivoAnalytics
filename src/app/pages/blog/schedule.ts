@@ -92,11 +92,34 @@ function latestPosts<T extends Dated>(posts: readonly T[], limit = 3): T[] {
     .map((item) => item.post);
 }
 
+/**
+ * Posts that should link to each other. A new article can ship without a group;
+ * it then links to the newest other published posts.
+ */
+const TOPIC_GROUPS: readonly (readonly string[])[] = [
+  ['simple-google-analytics-alternative', 'pulzivo-vs-ga4-vs-plausible-pricing', 'plausible-vs-pulzivo-vs-ga4', 'pulzivo-launch-offer'],
+  ['privacy-friendly-analytics-small-sites', 'what-cookieless-analytics-means'],
+  ['add-analytics-to-wordpress-without-google', 'add-analytics-to-shopify-without-ga4', 'analytics-script-on-wix-squarespace-webflow'],
+  ['track-utm-campaigns', 'which-social-or-google-visit-reached-your-site', 'what-direct-traffic-means'],
+  ['track-phone-and-email-clicks', 'track-clicks-to-other-sites-and-downloads', 'measure-form-abandonment'],
+  ['page-view-visitor-and-session', 'bounce-rate-without-ga4', 'which-pages-people-actually-read', 'how-many-visitors-for-a-small-business'],
+  ['exclude-your-own-visits', 'why-analytics-shows-no-visits', 'check-if-a-website-change-worked'],
+  ['analytics-for-a-freelancer-portfolio', 'traffic-but-no-enquiries', 'set-a-simple-goal-on-a-small-site'],
+  ['analytics-and-google-search-console', 'core-web-vitals-for-site-owners'],
+  ['rage-clicks-and-dead-clicks', 'find-missing-pages-people-opened', 'see-what-people-search-on-your-site'],
+  ['see-if-visitors-use-a-phone', 'which-country-website-visitors-are-in'],
+];
+
 function relatedPosts<T extends Dated & { slug: string }>(posts: readonly T[], slug: string, limit = 3): T[] {
-  return latestPosts(
-    posts.filter((post) => post.slug !== slug),
-    limit,
-  );
+  const cap = limit > 0 ? limit : 0;
+  const others = posts.filter((post) => post.slug !== slug);
+  const group = TOPIC_GROUPS.find((slugs) => slugs.includes(slug)) || [];
+  const inGroup = new Set(group);
+  const topical = latestPosts(others.filter((post) => inGroup.has(post.slug)), cap);
+  if (topical.length >= cap) return topical;
+  const chosen = new Set(topical.map((post) => post.slug));
+  const fill = latestPosts(others.filter((post) => !chosen.has(post.slug)), cap - topical.length);
+  return topical.concat(fill);
 }
 
 function articleText(html: string): string {
@@ -147,6 +170,7 @@ export {
   isPublished,
   publishedPosts,
   latestPosts,
+  TOPIC_GROUPS,
   relatedPosts,
   articleText,
   wordCount,
