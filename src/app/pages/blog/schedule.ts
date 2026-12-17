@@ -99,15 +99,16 @@ function latestPosts<T extends Dated>(posts: readonly T[], limit = 3): T[] {
 const TOPIC_GROUPS: readonly (readonly string[])[] = [
   ['simple-google-analytics-alternative', 'pulzivo-vs-ga4-vs-plausible-pricing', 'plausible-vs-pulzivo-vs-ga4', 'pulzivo-launch-offer'],
   ['privacy-friendly-analytics-small-sites', 'what-cookieless-analytics-means'],
-  ['add-analytics-to-wordpress-without-google', 'add-analytics-to-shopify-without-ga4', 'analytics-script-on-wix-squarespace-webflow'],
-  ['track-utm-campaigns', 'which-social-or-google-visit-reached-your-site', 'what-direct-traffic-means'],
+  ['add-analytics-to-wordpress-without-google', 'add-analytics-to-shopify-without-ga4', 'analytics-script-on-wix-squarespace-webflow', 'add-analytics-to-a-plain-html-page'],
+  ['track-utm-campaigns', 'which-social-or-google-visit-reached-your-site', 'what-direct-traffic-means', 'track-a-qr-code-on-a-flyer'],
   ['track-phone-and-email-clicks', 'track-clicks-to-other-sites-and-downloads', 'measure-form-abandonment'],
   ['page-view-visitor-and-session', 'bounce-rate-without-ga4', 'which-pages-people-actually-read', 'how-many-visitors-for-a-small-business'],
   ['exclude-your-own-visits', 'why-analytics-shows-no-visits', 'check-if-a-website-change-worked'],
   ['analytics-for-a-freelancer-portfolio', 'traffic-but-no-enquiries', 'set-a-simple-goal-on-a-small-site'],
-  ['analytics-and-google-search-console', 'core-web-vitals-for-site-owners'],
+  ['analytics-and-google-search-console', 'core-web-vitals-for-site-owners', 'will-analytics-slow-your-site'],
   ['plausible-vs-fathom-vs-pulzivo', 'track-visitors-without-cookies', 'ga4-too-complicated-simple-alternatives'],
-  ['rage-clicks-and-dead-clicks', 'find-missing-pages-people-opened', 'see-what-people-search-on-your-site'],
+  ['rage-clicks-and-dead-clicks', 'find-missing-pages-people-opened', 'see-what-people-search-on-your-site', 'tell-if-your-website-hit-an-error'],
+  ['what-10000-events-means', 'how-far-back-website-stats-go', 'track-two-small-business-websites'],
   ['see-if-visitors-use-a-phone', 'which-country-website-visitors-are-in'],
 ];
 
