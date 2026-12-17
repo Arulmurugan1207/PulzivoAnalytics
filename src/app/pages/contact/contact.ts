@@ -137,7 +137,7 @@ export class Contact {
   faqs: FAQ[] = [
     {
       question: 'How is Pulzivo different from Google Analytics?',
-      answer: 'Pulzivo is lightweight (about 9KB gzip vs 45KB+), privacy-focused, and requires zero configuration. It works out of the box without complex setup or cookie banners.'
+      answer: 'Pulzivo is about 9KB gzip, sets no cookies, and collects no personal data by default. One script tag, with no extra configuration for page views and clicks.'
     },
     {
       question: 'Do I need to write any code?',

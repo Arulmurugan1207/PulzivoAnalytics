@@ -187,6 +187,7 @@ test('server-side scripts and unknown html do not fall through to the SPA', () =
   assert.match(htaccess, /RewriteRule \^sitemap\\\.xml\$ - \[L\]/);
   assert.match(htaccess, /RewriteRule \^robots\\\.txt\$ - \[L\]/);
   assert.match(htaccess, /RewriteRule \^tools\/\?\$ https:\/\/pulzivo\.com\/tools\/utm-builder \[R=301,L\]/);
+  assert.match(htaccess, /RewriteRule \^google-analytics-alternative\/\?\$ https:\/\/pulzivo\.com\/ga4-alternative \[R=301,L\]/);
   assert.match(htaccess, /Header set X-Robots-Tag "noindex, nofollow" env=PZ_NOINDEX/);
   assert.match(htaccess, /Header set Cache-Control "no-cache, must-revalidate"/);
 });

@@ -37,14 +37,14 @@
   {
     "slug": "track-utm-campaigns",
     "title": "How to Track UTM Campaigns Cleanly",
-    "description": "Name utm_source, utm_medium, and utm_campaign so reports stay readable, and build the URL with Pulzivo’s free UTM builder. Attribution is on Starter.",
+    "description": "Name utm_source, utm_medium, and utm_campaign so reports stay readable, and build the URL with Pulzivo\u2019s free UTM builder. Attribution is on Starter.",
     "date": "2026-11-22",
     "publishDate": "2026-11-22"
   },
   {
     "slug": "core-web-vitals-for-site-owners",
     "title": "Core Web Vitals for Site Owners",
-    "description": "What LCP, INP, and CLS measure, the good and poor cutoffs, and how to read field data. Web Vitals are included on Pulzivo’s free plan.",
+    "description": "What LCP, INP, and CLS measure, the good and poor cutoffs, and how to read field data. Web Vitals are included on Pulzivo\u2019s free plan.",
     "date": "2026-11-23",
     "publishDate": "2026-11-23"
   },
@@ -198,7 +198,7 @@
   {
     "slug": "see-if-visitors-use-a-phone",
     "title": "See If People Open Your Site on a Phone",
-    "description": "Screen width is grouped on every plan. The desktop, mobile, and tablet bar is on Starter and follows the browser’s own description.",
+    "description": "Screen width is grouped on every plan. The desktop, mobile, and tablet bar is on Starter and follows the browser\u2019s own description.",
     "date": "2026-12-15",
     "publishDate": "2026-12-15"
   },
@@ -222,5 +222,26 @@
     "description": "A zero page-view count means nothing arrived. Check the live script, the key, owner mode, Do Not Track, and debug mode.",
     "date": "2026-12-18",
     "publishDate": "2026-12-18"
+  },
+  {
+    "slug": "plausible-vs-fathom-vs-pulzivo",
+    "title": "Plausible vs Fathom vs Pulzivo",
+    "description": "Which simple tool fits a small business: Plausible, Fathom, or Pulzivo. Cookies, free plans, and meters. Prices only where a vendor page was checked.",
+    "date": "2026-11-21",
+    "publishDate": "2026-11-21"
+  },
+  {
+    "slug": "track-visitors-without-cookies",
+    "title": "How to track visitors without cookies",
+    "description": "How to count website visitors without an analytics cookie: what is stored instead, what the numbers mean, and how Pulzivo does it by default.",
+    "date": "2026-11-23",
+    "publishDate": "2026-11-23"
+  },
+  {
+    "slug": "ga4-too-complicated-simple-alternatives",
+    "title": "GA4 too complicated? Simple alternatives",
+    "description": "When GA4 is more tool than the site needs: what a simple alternative should answer, what you give up, and how a free plan of 10,000 events compares.",
+    "date": "2026-11-25",
+    "publishDate": "2026-11-25"
   }
 ]

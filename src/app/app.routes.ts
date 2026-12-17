@@ -83,6 +83,36 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/guides/compare/simple-analytics/simple-analytics').then(m => m.CompareSimpleAnalytics)
   },
   {
+    path: 'compare',
+    ...seo('compare'),
+    loadComponent: () => import('./pages/guides/compare/hub/compare-hub').then(m => m.CompareHub)
+  },
+  {
+    path: 'compare/plausible-vs-pulzivo',
+    ...seo('compare/plausible-vs-pulzivo'),
+    loadComponent: () => import('./pages/guides/compare/plausible-vs-pulzivo/plausible-vs-pulzivo').then(m => m.PlausibleVsPulzivo)
+  },
+  {
+    path: 'compare/fathom-vs-pulzivo',
+    ...seo('compare/fathom-vs-pulzivo'),
+    loadComponent: () => import('./pages/guides/compare/fathom-vs-pulzivo/fathom-vs-pulzivo').then(m => m.FathomVsPulzivo)
+  },
+  {
+    path: 'compare/posthog-alternative',
+    ...seo('compare/posthog-alternative'),
+    loadComponent: () => import('./pages/guides/compare/posthog-alternative/posthog-alternative').then(m => m.PosthogAlternative)
+  },
+  {
+    path: 'privacy-friendly-analytics',
+    ...seo('privacy-friendly-analytics'),
+    loadComponent: () => import('./pages/guides/privacy-friendly-analytics/privacy-friendly-analytics').then(m => m.PrivacyFriendlyAnalytics)
+  },
+  {
+    path: 'simple-website-analytics-small-business',
+    ...seo('simple-website-analytics-small-business'),
+    loadComponent: () => import('./pages/guides/simple-website-analytics/simple-website-analytics').then(m => m.SimpleWebsiteAnalytics)
+  },
+  {
     path: 'use-cases',
     ...seo('use-cases'),
     loadComponent: () => import('./pages/use-cases/use-cases').then(m => m.UseCases)

@@ -131,6 +131,34 @@ export class Pricing implements OnDestroy {
     return this.authService.isAuthenticated();
   }
 
+  readonly faqs = [
+    {
+      question: 'What does the free plan include?',
+      answer:
+        'The free plan is 10,000 events a month on one website, with 30 days of retention. It includes page views, clicks, custom events, scroll depth, and Web Vitals (LCP, INP, and CLS).',
+    },
+    {
+      question: 'Do I need a credit card to start?',
+      answer:
+        'No. The free plan does not ask for a card, and creating an account does not start a paid subscription.',
+    },
+    {
+      question: 'What is the launch offer?',
+      answer:
+        '50% off your first 12 months, launch offer until we reach 100 users. List prices stay Starter $9, Pro $29, and Enterprise $99 a month. Checkout applies the offer price for those 12 months.',
+    },
+    {
+      question: 'How does the yearly discount work?',
+      answer:
+        'Yearly billing is 20% off the monthly list price. When the launch offer is on, that discount applies to the yearly amount for the first year.',
+    },
+    {
+      question: 'Can I cancel a paid plan?',
+      answer:
+        'Yes. You can cancel a paid plan whenever you want. The free plan has no subscription to cancel.',
+    },
+  ];
+
   plans: Plan[] = [
     {
       type: 'free',

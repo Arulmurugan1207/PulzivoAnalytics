@@ -129,6 +129,18 @@
   </div>
 </section>
 
+<section class="h-section" id="analytics-guides" aria-labelledby="analytics-guides-title">
+  <div class="h-container">
+    <h2 id="analytics-guides-title">Guides</h2>
+    <p class="h-section-sub">Notes on choosing a simple analytics tool.</p>
+    <ul class="h-guide-list">
+      @for (g of guides; track g.href) {
+        <li><a [href]="g.href" [routerLink]="g.href">{{ g.label }}</a></li>
+      }
+    </ul>
+  </div>
+</section>
+
 <!-- Latest articles: the 3 newest posts from the publishDate-filtered list. -->
 <section id="latest-articles" class="h-section h-blog" aria-label="Latest articles">
   <div class="h-container">

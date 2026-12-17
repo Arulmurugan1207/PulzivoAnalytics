@@ -152,7 +152,7 @@ export class Docs implements OnInit, OnDestroy, AfterViewChecked {
     },
     {
       question: 'What data is collected automatically?',
-      answer: 'On Free: page views, clicks, and custom events. Starter adds scroll depth, sessions, and UTM/referrer attribution. Pro adds performance and opt-in identification of signed-in users (IDs you supply). Enterprise adds Web Vitals, errors, and form signals. No cookies, no PII, no fingerprinting. GDPR and CCPA compliant.'
+      answer: 'On Free: page views, clicks, and custom events. Starter adds scroll depth, sessions, and UTM/referrer attribution. Pro adds performance and opt-in identification of signed-in users (IDs you supply). Enterprise adds Web Vitals, errors, and form signals. No cookies, no personal data collected by default, and no fingerprinting.'
     },
     {
       question: 'Can I track custom events on the free plan?',

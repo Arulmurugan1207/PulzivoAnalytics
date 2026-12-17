@@ -77,7 +77,7 @@ RewriteRule (^|/)google[^/]*\.html$ - [R=404,L,NC]
   # Turnstile is not loaded (turnstileSiteKey is the placeholder). Enabling a
   # real site key requires script-src, frame-src, and connect-src for
   # https://challenges.cloudflare.com.
-  Header always set Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; script-src 'self' https://cdn.pulzivo.com 'unsafe-hashes' 'sha256-nDddhzn3KTnAxQMN9AC5Il2ffc8DrZwDx1TBmefYrxo=' 'sha256-MhtPZXr7+LpJUY5qtMutB+qWfQtMaPccfe7QXtCcEYc='; style-src 'self' 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com; connect-src 'self' https://analytics-dot-node-server-apis.ue.r.appspot.com https://pulzivo-analytics-api-167308220305.us-east1.run.app; worker-src 'self'; manifest-src 'self'; media-src 'self'; upgrade-insecure-requests"
+  Header always set Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; script-src 'self' https://cdn.pulzivo.com 'unsafe-hashes' 'sha256-JLWZ0El16AV3OStIHR6twRutfhh6wvzCBWYaE3ZZ64g=' 'sha256-MhtPZXr7+LpJUY5qtMutB+qWfQtMaPccfe7QXtCcEYc='; style-src 'self' 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://www.google.com https://*.gstatic.com; connect-src 'self' https://analytics-dot-node-server-apis.ue.r.appspot.com https://pulzivo-analytics-api-167308220305.us-east1.run.app; worker-src 'self'; manifest-src 'self'; media-src 'self'; upgrade-insecure-requests"
 </IfModule>
 
 # LiteSpeed page cache for public, prerendered marketing HTML only.
@@ -89,7 +89,7 @@ RewriteRule (^|/)google[^/]*\.html$ - [R=404,L,NC]
   CacheLookup on
   RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
   RewriteCond %{QUERY_STRING} ^$
-  RewriteRule ^(pricing|features|docs|blog|blog/[a-z0-9-]+|why-pulzivo|use-cases|contact|privacy|terms|ga4-alternative|cookieless-analytics|compare/[a-z0-9-]+|tools/utm-builder)?$ - [E=Cache-Control:max-age=600]
+  RewriteRule ^(pricing|features|docs|blog|blog/[a-z0-9-]+|why-pulzivo|use-cases|contact|privacy|terms|ga4-alternative|cookieless-analytics|privacy-friendly-analytics|simple-website-analytics-small-business|compare(/[a-z0-9-]+)?|tools/utm-builder)?$ - [E=Cache-Control:max-age=600]
 </IfModule>
 
 # Never rewrite SEO files or the error document to the Angular app
@@ -99,6 +99,9 @@ RewriteRule ^404\.html$ - [L]
 
 # One free tool ships for now. /tools is the UTM builder, not its own page.
 RewriteRule ^tools/?$ https://pulzivo.com/tools/utm-builder [R=301,L]
+
+# Canonical GA4 alternative URL. Unknown paths below still return 404.
+RewriteRule ^google-analytics-alternative/?$ https://pulzivo.com/ga4-alternative [R=301,L]
 
 # Trailing slash -> canonical slash-less URL (301), except the site root
 RewriteCond %{REQUEST_FILENAME} !-f

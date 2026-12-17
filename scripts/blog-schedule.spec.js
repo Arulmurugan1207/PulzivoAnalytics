@@ -45,6 +45,12 @@ const WEEKLY_BATCH = [
   ['2026-12-11', 'what-direct-traffic-means', 'what direct traffic means'],
 ];
 
+const SEO_BATCH = [
+  ['2026-11-21', 'plausible-vs-fathom-vs-pulzivo', 'plausible vs fathom analytics'],
+  ['2026-11-23', 'track-visitors-without-cookies', 'track website visitors without cookies'],
+  ['2026-11-25', 'ga4-too-complicated-simple-alternatives', 'ga4 too complicated simple alternative'],
+];
+
 const DEC_BATCH = [
   ['2026-12-12', 'track-clicks-to-other-sites-and-downloads', 'track outbound link clicks and file downloads'],
   ['2026-12-13', 'find-missing-pages-people-opened', 'find 404 pages in website analytics'],
@@ -101,8 +107,8 @@ test('PULZIVO_AS_OF overrides the clock and is how tests simulate a later day', 
   process.env.PULZIVO_AS_OF = '2026-11-27';
   try {
     assert.equal(schedule.asOfDate(new Date('2026-11-20T15:00:00Z')), '2026-11-27');
-    assert.equal(pages().filter((page) => page.post).length, 11);
-    assert.equal(locCount(buildSitemap('2026-11-27')), 29);
+    assert.equal(pages().filter((page) => page.post).length, 14);
+    assert.equal(locCount(buildSitemap('2026-11-27')), 38);
   } finally {
     if (prev === undefined) delete process.env.PULZIVO_AS_OF;
     else process.env.PULZIVO_AS_OF = prev;
@@ -119,11 +125,11 @@ test('2026-11-20 excludes the batch and 2026-11-27 includes it', () => {
     'privacy-friendly-analytics-small-sites',
     'pulzivo-vs-ga4-vs-plausible-pricing',
   ]);
-  assert.equal(early.length, 21);
-  assert.equal(locCount(buildSitemap('2026-11-20', '2026-11-20')), 21);
-  assert.equal(lateSlugs.length, 11);
-  assert.equal(late.length, 29);
-  assert.equal(locCount(buildSitemap('2026-11-27', '2026-11-27')), 29);
+  assert.equal(early.length, 27);
+  assert.equal(locCount(buildSitemap('2026-11-20', '2026-11-20')), 27);
+  assert.equal(lateSlugs.length, 14);
+  assert.equal(late.length, 38);
+  assert.equal(locCount(buildSitemap('2026-11-27', '2026-11-27')), 38);
   for (const [, slug] of BATCH) {
     assert.equal(early.some((page) => page.path === `blog/${slug}`), false, slug);
     assert.equal(late.some((page) => page.path === `blog/${slug}`), true, slug);
@@ -137,7 +143,7 @@ test('2026-11-20 excludes the batch and 2026-11-27 includes it', () => {
 });
 
 test('each batch post appears on its publishDate and not the day before', () => {
-  for (const [date, slug] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH]) {
+  for (const [date, slug] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH, ...SEO_BATCH]) {
     const previous = schedule.shiftIsoDate(date, -1);
     assert.equal(pages(previous).some((page) => page.path === `blog/${slug}`), false, previous);
     assert.equal(pages(date).some((page) => page.path === `blog/${slug}`), true, date);
@@ -157,7 +163,7 @@ test('each batch post appears on its publishDate and not the day before', () => 
 test('new articles are 900-1500 words, titled, described, and linked', () => {
   const titles = new Set(allPosts.map((post) => post.title));
   assert.equal(titles.size, allPosts.length);
-  for (const [date, slug, keyword] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH]) {
+  for (const [date, slug, keyword] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH, ...SEO_BATCH]) {
     const post = allPosts.find((item) => item.slug === slug);
     assert.ok(post, slug);
     assert.equal(post.publishDate, date);
@@ -201,7 +207,7 @@ test('the Angular snapshot committed for 2026-11-20 omits future posts', () => {
   assert.deepEqual(posts, bundle.posts);
   assert.deepEqual(content, bundle.content);
   assert.equal(bundle.posts.length, 3);
-  assert.equal(later.posts.length, 11);
+  assert.equal(later.posts.length, 14);
   assert.equal(later.content['bounce-rate-without-ga4']?.includes('<h2>'), true);
   assert.equal(bundle.content['bounce-rate-without-ga4'], undefined);
   const routes = fs.readFileSync(path.join(ROOT, 'src/app/app.routes.ts'), 'utf8');
@@ -246,12 +252,12 @@ test('the week of 2026-11-28 is one new post per day and stays unpublished on 20
   for (const date of days) assert.deepEqual(byDay.get(date), [NEXT_BATCH.find(([day]) => day === date)[1]]);
   const before = pages('2026-11-27');
   const after = pages('2026-12-04');
-  assert.equal(before.filter((page) => page.post).length, 11);
-  assert.equal(before.length, 29);
-  assert.equal(locCount(buildSitemap('2026-11-27', '2026-11-27')), 29);
-  assert.equal(after.filter((page) => page.post).length, 18);
-  assert.equal(after.length, 36);
-  assert.equal(locCount(buildSitemap('2026-12-04', '2026-12-04')), 36);
+  assert.equal(before.filter((page) => page.post).length, 14);
+  assert.equal(before.length, 38);
+  assert.equal(locCount(buildSitemap('2026-11-27', '2026-11-27')), 38);
+  assert.equal(after.filter((page) => page.post).length, 21);
+  assert.equal(after.length, 45);
+  assert.equal(locCount(buildSitemap('2026-12-04', '2026-12-04')), 45);
   for (const [, slug] of NEXT_BATCH) {
     assert.equal(before.some((page) => page.path === `blog/${slug}`), false, slug);
     assert.equal(after.some((page) => page.path === `blog/${slug}`), true, slug);
@@ -278,12 +284,12 @@ test('the week of 2026-12-05 is one new post per day and stays unpublished on 20
   for (const date of days) assert.deepEqual(byDay.get(date), [WEEKLY_BATCH.find(([day]) => day === date)[1]]);
   const before = pages('2026-12-04');
   const after = pages('2026-12-11');
-  assert.equal(before.filter((page) => page.post).length, 18);
-  assert.equal(before.length, 36);
-  assert.equal(locCount(buildSitemap('2026-12-04', '2026-12-04')), 36);
-  assert.equal(after.filter((page) => page.post).length, 25);
-  assert.equal(after.length, 43);
-  assert.equal(locCount(buildSitemap('2026-12-11', '2026-12-11')), 43);
+  assert.equal(before.filter((page) => page.post).length, 21);
+  assert.equal(before.length, 45);
+  assert.equal(locCount(buildSitemap('2026-12-04', '2026-12-04')), 45);
+  assert.equal(after.filter((page) => page.post).length, 28);
+  assert.equal(after.length, 52);
+  assert.equal(locCount(buildSitemap('2026-12-11', '2026-12-11')), 52);
   for (const [, slug] of WEEKLY_BATCH) {
     assert.equal(before.some((page) => page.path === `blog/${slug}`), false, slug);
     assert.equal(after.some((page) => page.path === `blog/${slug}`), true, slug);
@@ -310,12 +316,12 @@ test('the week of 2026-12-12 is one new post per day and stays unpublished on 20
   for (const date of days) assert.deepEqual(byDay.get(date), [DEC_BATCH.find(([day]) => day === date)[1]]);
   const before = pages('2026-12-11');
   const after = pages('2026-12-18');
-  assert.equal(before.filter((page) => page.post).length, 25);
-  assert.equal(before.length, 43);
-  assert.equal(locCount(buildSitemap('2026-12-11', '2026-12-11')), 43);
-  assert.equal(after.filter((page) => page.post).length, 32);
-  assert.equal(after.length, 50);
-  assert.equal(locCount(buildSitemap('2026-12-18', '2026-12-18')), 50);
+  assert.equal(before.filter((page) => page.post).length, 28);
+  assert.equal(before.length, 52);
+  assert.equal(locCount(buildSitemap('2026-12-11', '2026-12-11')), 52);
+  assert.equal(after.filter((page) => page.post).length, 35);
+  assert.equal(after.length, 59);
+  assert.equal(locCount(buildSitemap('2026-12-18', '2026-12-18')), 59);
   for (const [, slug] of DEC_BATCH) {
     assert.equal(before.some((page) => page.path === `blog/${slug}`), false, slug);
     assert.equal(after.some((page) => page.path === `blog/${slug}`), true, slug);

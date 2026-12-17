@@ -1078,6 +1078,30 @@ const PAGES = {
     template: 'src/app/pages/guides/compare/simple-analytics/simple-analytics.html',
     component: 'src/app/pages/guides/compare/simple-analytics/simple-analytics.ts',
   },
+  compare: {
+    template: 'src/app/pages/guides/compare/hub/compare-hub.html',
+    component: 'src/app/pages/guides/compare/hub/compare-hub.ts',
+  },
+  'compare/plausible-vs-pulzivo': {
+    template: 'src/app/pages/guides/compare/plausible-vs-pulzivo/plausible-vs-pulzivo.html',
+    component: 'src/app/pages/guides/compare/plausible-vs-pulzivo/plausible-vs-pulzivo.ts',
+  },
+  'compare/fathom-vs-pulzivo': {
+    template: 'src/app/pages/guides/compare/fathom-vs-pulzivo/fathom-vs-pulzivo.html',
+    component: 'src/app/pages/guides/compare/fathom-vs-pulzivo/fathom-vs-pulzivo.ts',
+  },
+  'compare/posthog-alternative': {
+    template: 'src/app/pages/guides/compare/posthog-alternative/posthog-alternative.html',
+    component: 'src/app/pages/guides/compare/posthog-alternative/posthog-alternative.ts',
+  },
+  'privacy-friendly-analytics': {
+    template: 'src/app/pages/guides/privacy-friendly-analytics/privacy-friendly-analytics.html',
+    component: 'src/app/pages/guides/privacy-friendly-analytics/privacy-friendly-analytics.ts',
+  },
+  'simple-website-analytics-small-business': {
+    template: 'src/app/pages/guides/simple-website-analytics/simple-website-analytics.html',
+    component: 'src/app/pages/guides/simple-website-analytics/simple-website-analytics.ts',
+  },
   'use-cases': {
     template: 'src/app/pages/use-cases/use-cases.html',
     component: 'src/app/pages/use-cases/use-cases.ts',
