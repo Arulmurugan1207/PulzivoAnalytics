@@ -248,6 +248,18 @@
     </div>
   </section>
 
+  <section class="pricing-faq" aria-labelledby="pricing-faq-title">
+    <div class="container">
+      <h2 id="pricing-faq-title">Pricing questions</h2>
+      @for (item of faqs; track item.question) {
+        <details class="pricing-faq-item">
+          <summary>{{ item.question }}</summary>
+          <p>{{ item.answer }}</p>
+        </details>
+      }
+    </div>
+  </section>
+
   <section class="pricing-close">
     <div class="container">
       <h2>Start on the free plan</h2>

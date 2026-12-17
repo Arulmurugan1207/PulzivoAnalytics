@@ -336,6 +336,10 @@
       .offer-bar__details { display: none; }
     }
     app-root > .prerendered { padding-top: calc(1.5rem + var(--offer-bar-h, 0px)); }
+    /* Keep the prerendered document tall so the live footer does not jump into view when Angular replaces app-root. */
+    html.hold-prerender .main-layout {
+      min-height: var(--prerender-min, 100vh);
+    }
     @media print {
       .offer-bar { display: none !important; }
       :root { --offer-bar-h: 0px; }
@@ -351,6 +355,20 @@
         try { dismissed = localStorage.getItem('pulz_offer_bar_dismissed_v1') === '1'; } catch (e) {}
         if (dismissed || routeOff) document.documentElement.classList.add('offer-bar-off');
       } catch (e) {}
+      function lockPrerenderHeight() {
+        var root = document.querySelector('app-root');
+        if (!root || document.documentElement.classList.contains('hold-prerender')) return;
+        var h = root.offsetHeight;
+        if (h < (window.innerHeight || 800) + 240) return;
+        document.documentElement.style.setProperty('--prerender-min', h + 'px');
+        document.documentElement.classList.add('hold-prerender');
+      }
+      var prerenderObs = new MutationObserver(lockPrerenderHeight);
+      prerenderObs.observe(document.documentElement, { childList: true, subtree: true });
+      document.addEventListener('DOMContentLoaded', function () {
+        lockPrerenderHeight();
+        prerenderObs.disconnect();
+      });
       var isProd = window.location.hostname !== 'localhost';
       var s = document.createElement('script');
       s.src = isProd ? './pulzivo-analytics.min.js' : './pulzivo-analytics.js';
