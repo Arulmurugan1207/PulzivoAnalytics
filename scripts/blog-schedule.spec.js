@@ -61,6 +61,16 @@ const DEC_BATCH = [
   ['2026-12-18', 'why-analytics-shows-no-visits', 'analytics installed but no visits'],
 ];
 
+const PLAN_BATCH = [
+  ['2026-12-19', 'add-analytics-to-a-plain-html-page', 'add analytics to an html website'],
+  ['2026-12-20', 'track-a-qr-code-on-a-flyer', 'track qr code scans on a flyer or menu'],
+  ['2026-12-21', 'what-10000-events-means', 'what counts as an analytics event'],
+  ['2026-12-22', 'how-far-back-website-stats-go', 'how long website analytics keeps data'],
+  ['2026-12-23', 'will-analytics-slow-your-site', 'does an analytics script slow a website'],
+  ['2026-12-24', 'tell-if-your-website-hit-an-error', 'javascript errors on a small website'],
+  ['2026-12-25', 'track-two-small-business-websites', 'track two websites in one analytics account'],
+];
+
 function locCount(xml) {
   return [...xml.matchAll(/<loc>/g)].length;
 }
@@ -143,7 +153,7 @@ test('2026-11-20 excludes the batch and 2026-11-27 includes it', () => {
 });
 
 test('each batch post appears on its publishDate and not the day before', () => {
-  for (const [date, slug] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH, ...SEO_BATCH]) {
+  for (const [date, slug] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH, ...SEO_BATCH, ...PLAN_BATCH]) {
     const previous = schedule.shiftIsoDate(date, -1);
     assert.equal(pages(previous).some((page) => page.path === `blog/${slug}`), false, previous);
     assert.equal(pages(date).some((page) => page.path === `blog/${slug}`), true, date);
@@ -163,7 +173,7 @@ test('each batch post appears on its publishDate and not the day before', () => 
 test('new articles are 900-1500 words, titled, described, and linked', () => {
   const titles = new Set(allPosts.map((post) => post.title));
   assert.equal(titles.size, allPosts.length);
-  for (const [date, slug, keyword] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH, ...SEO_BATCH]) {
+  for (const [date, slug, keyword] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH, ...SEO_BATCH, ...PLAN_BATCH]) {
     const post = allPosts.find((item) => item.slug === slug);
     assert.ok(post, slug);
     assert.equal(post.publishDate, date);
@@ -330,6 +340,38 @@ test('the week of 2026-12-12 is one new post per day and stays unpublished on 20
   }
   const home = render(template, before.find((page) => page.path === ''), '2026-12-11');
   for (const [, slug] of DEC_BATCH) {
+    assert.equal(home.includes(`/blog/${slug}`), false, `homepage nav leaked ${slug}`);
+  }
+});
+
+test('the week of 2026-12-19 is one new post per day and stays unpublished on 2026-12-18', () => {
+  const days = PLAN_BATCH.map(([date]) => date);
+  assert.deepEqual(days, [
+    '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25',
+  ]);
+  const byDay = new Map();
+  for (const post of allPosts) {
+    const list = byDay.get(post.publishDate) || [];
+    list.push(post.slug);
+    byDay.set(post.publishDate, list);
+  }
+  for (const date of days) assert.deepEqual(byDay.get(date), [PLAN_BATCH.find(([day]) => day === date)[1]]);
+  const before = pages('2026-12-18');
+  const after = pages('2026-12-25');
+  assert.equal(before.filter((page) => page.post).length, 35);
+  assert.equal(before.length, 59);
+  assert.equal(locCount(buildSitemap('2026-12-18', '2026-12-18')), 59);
+  assert.equal(after.filter((page) => page.post).length, 42);
+  assert.equal(after.length, 66);
+  assert.equal(locCount(buildSitemap('2026-12-25', '2026-12-25')), 66);
+  for (const [, slug] of PLAN_BATCH) {
+    assert.equal(before.some((page) => page.path === `blog/${slug}`), false, slug);
+    assert.equal(after.some((page) => page.path === `blog/${slug}`), true, slug);
+    assert.doesNotMatch(buildSitemap('2026-12-18', '2026-12-18'), new RegExp(slug));
+    assert.match(buildSitemap('2026-12-25', '2026-12-25'), new RegExp(`<loc>https://pulzivo.com/blog/${slug}</loc>`));
+  }
+  const home = render(template, before.find((page) => page.path === ''), '2026-12-18');
+  for (const [, slug] of PLAN_BATCH) {
     assert.equal(home.includes(`/blog/${slug}`), false, `homepage nav leaked ${slug}`);
   }
 });

@@ -243,5 +243,54 @@
     "description": "When GA4 is more tool than the site needs: what a simple alternative should answer, what you give up, and how a free plan of 10,000 events compares.",
     "date": "2026-11-25",
     "publishDate": "2026-11-25"
+  },
+  {
+    "slug": "add-analytics-to-a-plain-html-page",
+    "title": "Add Analytics to a Plain HTML Page",
+    "description": "Paste one script tag into a hand-written HTML page, upload it, and confirm a page view. No plugin and no Google Analytics property.",
+    "date": "2026-12-19",
+    "publishDate": "2026-12-19"
+  },
+  {
+    "slug": "track-a-qr-code-on-a-flyer",
+    "title": "Track a QR Code on a Flyer or Menu",
+    "description": "A QR code on a flyer or menu is only a link. Add a campaign label so that scan is not just another typed address. Sources are on Starter.",
+    "date": "2026-12-20",
+    "publishDate": "2026-12-20"
+  },
+  {
+    "slug": "what-10000-events-means",
+    "title": "What 10,000 Events Means on the Free Plan",
+    "description": "The free plan counts events, not visitors. A page view, a click, and a download are separate events. Here is what that monthly meter includes.",
+    "date": "2026-12-21",
+    "publishDate": "2026-12-21"
+  },
+  {
+    "slug": "how-far-back-website-stats-go",
+    "title": "How Far Back Your Website Stats Go",
+    "description": "Free lists 30 days of history, Starter 6 months, Pro 12 months, and Enterprise 24 months. Older dates sit outside that plan window.",
+    "date": "2026-12-22",
+    "publishDate": "2026-12-22"
+  },
+  {
+    "slug": "will-analytics-slow-your-site",
+    "title": "Will an Analytics Script Slow Your Site?",
+    "description": "The Pulzivo script is about 9KB gzip. Extra modules load only on plans that use them. Here is how to tell that file from a heavy page.",
+    "date": "2026-12-23",
+    "publishDate": "2026-12-23"
+  },
+  {
+    "slug": "tell-if-your-website-hit-an-error",
+    "title": "How to Tell If Your Website Hit an Error",
+    "description": "A JavaScript error is not a missing page and not a dead click. Pulzivo records uncaught errors on Pro, up to 20 on a page.",
+    "date": "2026-12-24",
+    "publishDate": "2026-12-24"
+  },
+  {
+    "slug": "track-two-small-business-websites",
+    "title": "How to Track Two Small Business Websites",
+    "description": "A production key is one domain. Free includes one website, Starter two, Pro five, and Enterprise unlimited. Give each site its own key.",
+    "date": "2026-12-25",
+    "publishDate": "2026-12-25"
   }
 ]
