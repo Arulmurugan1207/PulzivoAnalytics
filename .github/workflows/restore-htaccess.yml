@@ -9,6 +9,11 @@ name: Restore docroot htaccess
 # from main and type restore-htaccess. It replaces only the docroot
 # .htaccess with public/.htaccess from that checkout. It does not delete
 # any other file and it does not deploy the rest of the site.
+#
+# It does not upload while Deploy to cPanel is in progress or has finished
+# in the last 3 minutes. A guard mismatch during that window is the upload
+# itself, not a hijack. If a deploy is still running after about 10 minutes,
+# this workflow stops and leaves the docroot alone.
 
 on:
   workflow_dispatch:
@@ -20,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: restore-docroot-htaccess
@@ -29,7 +35,7 @@ jobs:
   restore:
     name: Upload public/.htaccess only
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -37,6 +43,11 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22.x'
+      - name: Wait until Deploy to cPanel is quiet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python3 scripts/htaccess-guard.py wait-for-deploy --require-quiet
       - name: Replace the live docroot .htaccess
         env:
           FTP_HOST: ${{ secrets.FTP_HOST }}
