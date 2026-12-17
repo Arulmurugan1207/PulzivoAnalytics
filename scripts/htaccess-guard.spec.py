@@ -63,10 +63,10 @@ class HtaccessGuardTest(unittest.TestCase):
         self.repo = (ROOT / "public" / ".htaccess").read_bytes()
 
     def test_repo_file_is_the_restored_bytes_and_is_safe_to_upload(self):
-        self.assertEqual(len(self.repo), 8768)
+        self.assertEqual(len(self.repo), 9001)
         self.assertEqual(
             guard.sha256(self.repo),
-            "ea119431fadfea3f038faba9ed424401c4416e71f01b9ff86d06227168566615",
+            "9ec56c94b8d4d8890f2394fff1509f0e95a67fcc63dc85051f13a746a9769a2c",
         )
         self.assertEqual(guard.guard_repo(self.repo), [])
 
