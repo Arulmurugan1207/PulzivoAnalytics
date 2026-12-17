@@ -45,9 +45,9 @@ type Post = {
           }
           <aside class="post-cta">
             <h2>Start free</h2>
-            <p>One script tag. No cookies, no personal data collected by default. The free plan includes 10,000 events a month, and you don’t need a credit card.</p>
+            <p>One script tag. No cookies, no personal data collected by default. The free plan includes 10,000 events a month, and you don’t need a credit card. Starter is $9, Pro is $29, and Enterprise is $99 a month. The launch offer takes 50% off the first 12 months and is applied at checkout.</p>
             <a routerLink="/signup" (click)="trackStart()">Start free</a>
-            <p class="post-cta-links"><a routerLink="/features">Features</a><a routerLink="/pricing">Pricing</a></p>
+            <p class="post-cta-links"><a routerLink="/features">Features</a><a routerLink="/pricing">Pricing</a><a routerLink="/switch-from-google-analytics">Switch from GA4</a></p>
           </aside>
         }
       </div>

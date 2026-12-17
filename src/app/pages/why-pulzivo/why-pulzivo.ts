@@ -5,6 +5,7 @@ import { ButtonModule } from 'primeng/button';
 import { DividerModule } from 'primeng/divider';
 import { Subscription, timeout } from 'rxjs';
 import { trackConversion } from '../../analytics/conversion';
+import { rememberIntentPlan } from '../../analytics/intent-plan';
 import { environment } from '../../../environments/environment';
 import {
   LaunchOfferState,
@@ -30,9 +31,9 @@ export class WhyPulzivo implements OnDestroy {
   discountedAmount = discountedAmount;
   launchOfferLine = launchOfferLine;
   readonly paidPlans = [
-    { name: 'Starter', plan: 'starter', monthly: 9, desc: 'Sessions, scroll depth, UTM attribution', featured: true },
-    { name: 'Pro', plan: 'pro', monthly: 29, desc: 'Opt-in user identification and performance', featured: false },
-    { name: 'Enterprise', plan: 'enterprise', monthly: 99, desc: 'Errors, rage clicks, Web Vitals', featured: false },
+    { name: 'Starter', plan: 'starter', monthly: 9, desc: 'Sessions, unique visitors, UTM attribution', featured: true },
+    { name: 'Pro', plan: 'pro', monthly: 29, desc: 'Opt-in user ids, JavaScript errors, CSV export', featured: false },
+    { name: 'Enterprise', plan: 'enterprise', monthly: 99, desc: 'Forms, rage clicks, unlimited events', featured: false },
   ];
 
   constructor(private http: HttpClient, private ngZone: NgZone) {
@@ -51,6 +52,7 @@ export class WhyPulzivo implements OnDestroy {
   }
 
   track(location: string, plan?: string) {
+    if (plan) rememberIntentPlan(plan);
     trackConversion('cta_click', plan ? { location, plan } : { location });
   }
 }

@@ -102,7 +102,7 @@ test('PULZIVO_AS_OF overrides the clock and is how tests simulate a later day', 
   try {
     assert.equal(schedule.asOfDate(new Date('2026-11-20T15:00:00Z')), '2026-11-27');
     assert.equal(pages().filter((page) => page.post).length, 11);
-    assert.equal(locCount(buildSitemap('2026-11-27')), 28);
+    assert.equal(locCount(buildSitemap('2026-11-27')), 29);
   } finally {
     if (prev === undefined) delete process.env.PULZIVO_AS_OF;
     else process.env.PULZIVO_AS_OF = prev;
@@ -119,11 +119,11 @@ test('2026-11-20 excludes the batch and 2026-11-27 includes it', () => {
     'privacy-friendly-analytics-small-sites',
     'pulzivo-vs-ga4-vs-plausible-pricing',
   ]);
-  assert.equal(early.length, 20);
-  assert.equal(locCount(buildSitemap('2026-11-20', '2026-11-20')), 20);
+  assert.equal(early.length, 21);
+  assert.equal(locCount(buildSitemap('2026-11-20', '2026-11-20')), 21);
   assert.equal(lateSlugs.length, 11);
-  assert.equal(late.length, 28);
-  assert.equal(locCount(buildSitemap('2026-11-27', '2026-11-27')), 28);
+  assert.equal(late.length, 29);
+  assert.equal(locCount(buildSitemap('2026-11-27', '2026-11-27')), 29);
   for (const [, slug] of BATCH) {
     assert.equal(early.some((page) => page.path === `blog/${slug}`), false, slug);
     assert.equal(late.some((page) => page.path === `blog/${slug}`), true, slug);
@@ -247,11 +247,11 @@ test('the week of 2026-11-28 is one new post per day and stays unpublished on 20
   const before = pages('2026-11-27');
   const after = pages('2026-12-04');
   assert.equal(before.filter((page) => page.post).length, 11);
-  assert.equal(before.length, 28);
-  assert.equal(locCount(buildSitemap('2026-11-27', '2026-11-27')), 28);
+  assert.equal(before.length, 29);
+  assert.equal(locCount(buildSitemap('2026-11-27', '2026-11-27')), 29);
   assert.equal(after.filter((page) => page.post).length, 18);
-  assert.equal(after.length, 35);
-  assert.equal(locCount(buildSitemap('2026-12-04', '2026-12-04')), 35);
+  assert.equal(after.length, 36);
+  assert.equal(locCount(buildSitemap('2026-12-04', '2026-12-04')), 36);
   for (const [, slug] of NEXT_BATCH) {
     assert.equal(before.some((page) => page.path === `blog/${slug}`), false, slug);
     assert.equal(after.some((page) => page.path === `blog/${slug}`), true, slug);
@@ -279,11 +279,11 @@ test('the week of 2026-12-05 is one new post per day and stays unpublished on 20
   const before = pages('2026-12-04');
   const after = pages('2026-12-11');
   assert.equal(before.filter((page) => page.post).length, 18);
-  assert.equal(before.length, 35);
-  assert.equal(locCount(buildSitemap('2026-12-04', '2026-12-04')), 35);
+  assert.equal(before.length, 36);
+  assert.equal(locCount(buildSitemap('2026-12-04', '2026-12-04')), 36);
   assert.equal(after.filter((page) => page.post).length, 25);
-  assert.equal(after.length, 42);
-  assert.equal(locCount(buildSitemap('2026-12-11', '2026-12-11')), 42);
+  assert.equal(after.length, 43);
+  assert.equal(locCount(buildSitemap('2026-12-11', '2026-12-11')), 43);
   for (const [, slug] of WEEKLY_BATCH) {
     assert.equal(before.some((page) => page.path === `blog/${slug}`), false, slug);
     assert.equal(after.some((page) => page.path === `blog/${slug}`), true, slug);
@@ -311,11 +311,11 @@ test('the week of 2026-12-12 is one new post per day and stays unpublished on 20
   const before = pages('2026-12-11');
   const after = pages('2026-12-18');
   assert.equal(before.filter((page) => page.post).length, 25);
-  assert.equal(before.length, 42);
-  assert.equal(locCount(buildSitemap('2026-12-11', '2026-12-11')), 42);
+  assert.equal(before.length, 43);
+  assert.equal(locCount(buildSitemap('2026-12-11', '2026-12-11')), 43);
   assert.equal(after.filter((page) => page.post).length, 32);
-  assert.equal(after.length, 49);
-  assert.equal(locCount(buildSitemap('2026-12-18', '2026-12-18')), 49);
+  assert.equal(after.length, 50);
+  assert.equal(locCount(buildSitemap('2026-12-18', '2026-12-18')), 50);
   for (const [, slug] of DEC_BATCH) {
     assert.equal(before.some((page) => page.path === `blog/${slug}`), false, slug);
     assert.equal(after.some((page) => page.path === `blog/${slug}`), true, slug);

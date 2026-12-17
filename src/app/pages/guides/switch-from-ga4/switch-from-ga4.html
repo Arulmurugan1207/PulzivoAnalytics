@@ -1,0 +1,96 @@
+<article class="guide">
+  <header class="guide-hero">
+    <p class="guide-kicker">Keep GA4 installed while you try Pulzivo</p>
+    <h1>Switch from Google Analytics 4</h1>
+    <p class="guide-lede">Pulzivo can sit next to the GA4 tag you already have. This page is why people add it, which numbers you keep, which Google features you lose, and how to paste the script without removing GA4.</p>
+    <div class="guide-actions">
+      <a class="guide-btn" routerLink="/signup" (click)="track('switch_ga4_hero')">Start free</a>
+      <a class="guide-btn guide-btn-ghost" routerLink="/pricing">See pricing</a>
+    </div>
+    <p class="guide-note">Free plan: 10,000 events/month, one website, no credit card. The core script is about 9KB gzip. No cookies, and no personal data collected by default.</p>
+  </header>
+
+  <section class="guide-section">
+    <h2>Why switch</h2>
+    <p>GA4 is free of charge and built for teams that use Google Ads, model attribution, and build custom reports. A docs site, a marketing site, or a side project usually needs a shorter list: who visited, which page they opened, where they came from, and whether they did the one action that matters.</p>
+    <p>Pulzivo is that shorter list on one screen. One script tag records page views, clicks, and custom events. Outbound links, downloads, and site search are picked up without a second snippet, including route changes in React, Next.js, Vue, and Angular. The core file is about 9KB gzip. That figure is the size of this file, not a claim about any other product.</p>
+    <p>The script sets no cookies and collects no personal data by default. The default visitor id changes every calendar day and lives in localStorage, not a cookie, so today is not tied to yesterday. Do Not Track and Global Privacy Control stop tracking unless you set data-ignore-dnt. PulzivoAnalytics.optOut() stops collection in that browser.</p>
+  </section>
+
+  <section class="guide-section">
+    <h2>What you keep</h2>
+    <ul>
+      <li>Page views, top pages, and referrers. Page views, clicks, custom events, scroll depth, and Core Web Vitals (LCP, INP, and CLS) are on the free plan.</li>
+      <li>Goals and revenue, with trackGoal() and trackRevenue(), on every plan including Free.</li>
+      <li>Sessions, unique visitors, and UTM attribution, starting on Starter.</li>
+      <li>A CSV of GA4 Pages and screens or Traffic acquisition. Upload it in Settings. Pulzivo reads the rows you upload and does not connect to your Google account.</li>
+      <li>The GA4 tag itself, for as long as you want it. Adding Pulzivo does not remove it.</li>
+    </ul>
+  </section>
+
+  <section class="guide-section">
+    <h2>What you lose</h2>
+    <ul>
+      <li>Google Ads linking. If you import conversions into Ads, keep GA4.</li>
+      <li>BigQuery export. If a warehouse is fed from GA4, keep GA4.</li>
+      <li>GA4 explorations, audiences, and advertising reports. Pulzivo does not recreate those screens.</li>
+      <li>A visitor id that lasts across days, unless you opt in and pass your own id with identify() on the Pro plan.</li>
+      <li>GA4’s standard property, which is free of charge. Pulzivo Free stops at 10,000 events a month. A page view, a click, and a custom event each count, so the same traffic can use the allowance faster than a pageview-only meter.</li>
+    </ul>
+    <p>If Ads or BigQuery is the job, Pulzivo is an extra dashboard, not a replacement. For a site where you mostly want the shorter list above, run both and keep the screen you actually open.</p>
+  </section>
+
+  <section class="guide-section">
+    <h2>Install the script next to GA4</h2>
+    <p>Leave the existing GA4 tag in place. Create a free Pulzivo account, copy the API key from the dashboard (it starts with PULZ-), and paste the second snippet in the same head. The two tags do not configure each other.</p>
+    <ol class="guide-steps">
+      <li>Find the GA4 tag already on the site. It loads googletagmanager.com/gtag/js and calls gtag('config', …) with your measurement id. Do not delete it for the trial.</li>
+      <li>Create a free account. No credit card. The free plan is 10,000 events/month on one website.</li>
+      <li>Paste the Pulzivo script below the GA4 tag, or above it. Order does not matter. Replace YOUR_API_KEY with your key. The file is about 9KB gzip.</li>
+      <li>Open the public site once, not an unpublished preview. Page views on the free plan are the first number to check.</li>
+      <li>Read both dashboards for a few weeks. Remove the GA4 tag yourself later only if you do not need Ads linking or a BigQuery export.</li>
+    </ol>
+    <p>A typical GA4 tag looks like this. Replace G-XXXXXXXX with the measurement id already on your site, and leave the tag installed:</p>
+    <pre><code>{{ gaSnippet }}</code></pre>
+    <p>Add Pulzivo in the same head. Replace YOUR_API_KEY:</p>
+    <pre><code>{{ pulzivoSnippet }}</code></pre>
+    <p>WordPress, Shopify, Webflow, and a plain HTML head all use that same script tag. The <a routerLink="/docs">installation docs</a> cover Next.js, React, and Angular. Owner mode, including ?pulz_owner=1, keeps your own visits out of the Pulzivo numbers while you click around.</p>
+  </section>
+
+  <section class="guide-section">
+    <h2>What it costs while you try it</h2>
+    <p>Pulzivo meters events. Run the free plan long enough to see your real monthly count before you pick a paid tier. These are the prices on the pricing page, in USD.</p>
+    <ul>
+      <li>Free is $0: 1 website, 10,000 events/month, 30-day retention. Page views, clicks, custom events, scroll depth, and Core Web Vitals.</li>
+      <li>Starter is $9/month: 2 websites, 100,000 events/month, 6-month retention. Adds sessions, unique visitors, and UTM attribution.</li>
+      <li>Pro is $29/month: 5 websites, 500,000 events/month, 12-month retention. Adds opt-in user identification and JavaScript error capture.</li>
+      <li>Enterprise is $99/month: unlimited websites and events, 24-month retention. Adds form tracking, rage clicks, and dead clicks.</li>
+    </ul>
+    <p>Yearly billing is 20% off the monthly list price. 50% off your first 12 months, launch offer until we reach 100 users. That discount is applied at checkout. Paid plans are $4.50, $14.50, and $49.50 a month for those 12 months. After 12 months, the list price applies.</p>
+  </section>
+
+  <section class="guide-faq">
+    <h2>Questions</h2>
+    @for (item of faqs; track item.question) {
+      <details class="guide-faq-item">
+        <summary>{{ item.question }}</summary>
+        <p>{{ item.answer }}</p>
+      </details>
+    }
+  </section>
+
+  <section class="guide-cta">
+    <h2>Start free, and keep GA4 for now</h2>
+    <p>The account is free. No credit card. 10,000 events/month. Paste the ~9KB gzip script next to the tag you already have.</p>
+    <div class="guide-actions">
+      <a class="guide-btn" routerLink="/signup" (click)="track('switch_ga4_cta')">Start free</a>
+      <a class="guide-btn guide-btn-ghost" routerLink="/docs">Installation docs</a>
+    </div>
+  </section>
+
+  <nav class="guide-related" aria-label="Related guides">
+    @for (link of related; track link.href) {
+      <a [routerLink]="link.href">{{ link.label }}</a>
+    }
+  </nav>
+</article>

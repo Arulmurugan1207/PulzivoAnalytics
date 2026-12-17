@@ -93,6 +93,7 @@ export class Header implements OnInit, AfterViewInit, OnDestroy {
       .subscribe((e: any) => {
         this.currentPath = this.normalizePath(e.urlAfterRedirects);
         this.mobileMenuOpen.set(false); // close menu on navigation
+        if (this.signUpModal?.visible) this.signUpModal.syncIntent();
       });
     if (this.authService.isAuthenticated()) {
       const userData = this.authService.getUserData();

@@ -798,3 +798,59 @@
     }
   }
 }
+
+.launch-explain {
+  max-width: 46rem;
+  margin: 0.85rem auto 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: #475569;
+}
+
+.plan-cta-note {
+  margin: -0.85rem 0 1.15rem;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.pricing-close {
+  padding: 1rem 0 3.5rem;
+  text-align: center;
+
+  h2 {
+    margin: 0 0 0.6rem;
+    font-size: 1.6rem;
+  }
+
+  p {
+    max-width: 40rem;
+    margin: 0 auto 1.25rem;
+    color: #475569;
+    line-height: 1.55;
+  }
+}
+
+.pricing-close-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.9rem 1.25rem;
+  flex-wrap: wrap;
+}
+
+a.pricing-close-primary {
+  display: inline-flex;
+  background: var(--bright-blue, #2563eb);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+  border-radius: 10px;
+  padding: 0.75rem 1.15rem;
+}
+
+a.pricing-close-secondary {
+  color: var(--bright-blue, #2563eb);
+  font-weight: 650;
+  text-decoration: none;
+}

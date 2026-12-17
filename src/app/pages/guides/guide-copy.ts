@@ -114,7 +114,7 @@ export const GA4_ALTERNATIVE = {
         'Yes. Download a CSV from GA4 Reports, either Pages and screens or Traffic acquisition, and upload it under Settings. Pulzivo does not sign in to Google for you.',
     },
   ],
-  related: related('/ga4-alternative'),
+  related: [{ href: '/switch-from-google-analytics', label: 'Switch from GA4' }, ...related('/ga4-alternative')],
 };
 
 export const COMPARE_PLAUSIBLE = {
@@ -304,7 +304,7 @@ export const COMPARE_GA = {
       heading: 'Keep GA4 when the job is ads or the warehouse',
       paragraphs: [
         'Google Ads linking and BigQuery export are the two rows where GA4 is simply Yes and Pulzivo is No. If your spend or your data team depends on them, Pulzivo is an extra dashboard, not a replacement. Say that early so nobody migrates and then discovers the gap.',
-        'For a marketing site, a docs site, or an early SaaS app, the gap you are more likely to feel is the opposite: GA4 can do the job, and you still do not open it. Pulzivo is for that case. Install it, read a week of your own numbers, and keep whichever screen you actually use.',
+        'For a marketing site, a docs site, or an early SaaS app, the gap you are more likely to feel is the opposite: GA4 can do the job, and you still do not open it. Pulzivo is for that case. Read a week of your own numbers, and keep the screen you use.',
       ],
       bullets: [],
     },
@@ -344,7 +344,7 @@ export const COMPARE_GA = {
         'Download CSV from Reports, Pages and screens or Traffic acquisition, and upload it in Settings. Pulzivo never asks for your Google login.',
     },
   ],
-  related: related('/compare/google-analytics'),
+  related: [{ href: '/switch-from-google-analytics', label: 'Switch from GA4' }, ...related('/compare/google-analytics')],
 };
 
 export const COMPARE_SIMPLE = {

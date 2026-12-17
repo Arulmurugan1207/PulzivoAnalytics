@@ -53,6 +53,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/guides/ga4-alternative/ga4-alternative').then(m => m.Ga4Alternative)
   },
   {
+    path: 'switch-from-google-analytics',
+    ...seo('switch-from-google-analytics'),
+    loadComponent: () => import('./pages/guides/switch-from-ga4/switch-from-ga4').then(m => m.SwitchFromGa4)
+  },
+  {
     path: 'cookieless-analytics',
     ...seo('cookieless-analytics'),
     loadComponent: () => import('./pages/guides/cookieless-analytics/cookieless-analytics').then(m => m.CookielessAnalytics)

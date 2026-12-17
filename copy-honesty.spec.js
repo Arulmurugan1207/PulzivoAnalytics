@@ -505,6 +505,42 @@ test('the UTM builder is prerendered, canonical, and the only free tool in the s
   assert.match(visible, /footer-group-label">Free tools</);
 });
 
+test('the GA4 switch page is prerendered, linked, and stays inside the copy rules', () => {
+  const { pages, render, canonicalFor, buildSitemap } = require('./scripts/prerender-seo.js');
+  const template = fs.readFileSync(path.join(ROOT, 'src', 'index.html'), 'utf8');
+  const committed = fs.readFileSync(path.join(ROOT, 'public', 'sitemap.xml'), 'utf8');
+  const routePath = 'switch-from-google-analytics';
+  for (const xml of [committed, buildSitemap('2026-12-17')]) {
+    assert.match(xml, new RegExp(`<loc>${canonicalFor(routePath).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</loc>`));
+  }
+  const page = pages().find((item) => item.path === routePath);
+  assert.ok(page, routePath);
+  const html = render(template, page);
+  assert.match(html, /<h1>Switch from Google Analytics 4<\/h1>/);
+  assert.match(html, /about 9KB gzip/);
+  assert.match(html, /10,000 events/);
+  assert.match(html, /No cookies, and no personal data collected by default/);
+  assert.match(html, /cdn\.pulzivo\.com\/pulzivo-analytics\.min\.js/);
+  assert.match(html, /googletagmanager\.com\/gtag\/js/);
+  assert.match(html, /50% off your first 12 months, launch offer until we reach 100 users\./);
+  assert.match(html, /\$9\/month/);
+  assert.match(html, /\$29\/month/);
+  assert.match(html, /\$99\/month/);
+  assert.match(html, /href="\/signup"/);
+  assert.match(html, /<a href="\/switch-from-google-analytics">Switch from GA4<\/a>/);
+  assert.doesNotMatch(html, /GDPR|CCPA/i);
+  assert.doesNotMatch(html, /cookie banner/i);
+  assert.doesNotMatch(html, /smaller than (Plausible|Fathom)/i);
+  assert.doesNotMatch(html, /(?<![0-9])5\s*[Kk][Bb]\b/);
+  assert.doesNotMatch(html, /today only|hurry|last chance|only \d+ left|countdown|spots remaining/i);
+  const footer = fs.readFileSync(path.join(ROOT, 'src/app/layout/footer/footer.html'), 'utf8');
+  assert.match(footer, /routerLink="\/switch-from-google-analytics"/);
+  assert.match(footer, /routerLink="\/pricing"/);
+  assert.match(footer, /routerLink="\/features"/);
+  const routes = fs.readFileSync(path.join(ROOT, 'src/app/app.routes.ts'), 'utf8');
+  assert.match(routes, /path:\s*'switch-from-google-analytics'/);
+});
+
 test('prerender loads exported constants from relative imports and skips unresolved fields', () => {
   const os = require('os');
   const { loadComponent } = require('./scripts/angular-static.js');
