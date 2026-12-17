@@ -319,6 +319,12 @@ h2 { font-size: 2.1rem; font-weight: 750; color: $ink; text-align: center; margi
     to   { transform: translateY(0);    opacity: 1; }
   }
 }
+.h-guide-list {
+  list-style: none; padding: 0; margin: 1rem auto 0; max-width: 720px;
+  display: flex; flex-wrap: wrap; gap: 0.55rem 1.1rem; justify-content: center;
+  a { color: #4338ca; font-weight: 650; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+}
 .h-blog {
   .h-blog-list { list-style: none; padding: 0; margin: 1.5rem 0; display: grid; gap: 1rem;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }

@@ -162,6 +162,12 @@ function siteNav(asOf) {
     ['/compare/google-analytics', 'Pulzivo vs Google Analytics'],
     ['/compare/simple-analytics', 'Pulzivo vs Simple Analytics'],
     ['/tools/utm-builder', 'UTM campaign URL builder'],
+    ['/privacy-friendly-analytics', 'Privacy-friendly analytics'],
+    ['/simple-website-analytics-small-business', 'Simple website analytics'],
+    ['/compare', 'Compare analytics tools'],
+    ['/compare/plausible-vs-pulzivo', 'Plausible vs Pulzivo'],
+    ['/compare/fathom-vs-pulzivo', 'Fathom vs Pulzivo'],
+    ['/compare/posthog-alternative', 'PostHog alternative'],
   ];
   const seen = new Set();
   const unique = links.filter(([href]) => (seen.has(href) ? false : seen.add(href)));

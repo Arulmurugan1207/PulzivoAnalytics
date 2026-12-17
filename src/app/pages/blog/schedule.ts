@@ -106,6 +106,7 @@ const TOPIC_GROUPS: readonly (readonly string[])[] = [
   ['exclude-your-own-visits', 'why-analytics-shows-no-visits', 'check-if-a-website-change-worked'],
   ['analytics-for-a-freelancer-portfolio', 'traffic-but-no-enquiries', 'set-a-simple-goal-on-a-small-site'],
   ['analytics-and-google-search-console', 'core-web-vitals-for-site-owners'],
+  ['plausible-vs-fathom-vs-pulzivo', 'track-visitors-without-cookies', 'ga4-too-complicated-simple-alternatives'],
   ['rage-clicks-and-dead-clicks', 'find-missing-pages-people-opened', 'see-what-people-search-on-your-site'],
   ['see-if-visitors-use-a-phone', 'which-country-website-visitors-are-in'],
 ];

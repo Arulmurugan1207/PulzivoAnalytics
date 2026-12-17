@@ -42,7 +42,7 @@ export const GA4_ALTERNATIVE = {
   trackId: 'ga4-alternative',
   kicker: 'For docs sites, landing pages, and side projects',
   lede:
-    'Google Analytics 4 is free and very capable. It is also built for teams that live in Google Ads, model attribution, and build custom reports. If you run a small site, you usually want a shorter list of answers: who visited, which page they opened, where they came from, and whether they did the one action that matters.',
+    'A Google Analytics alternative, a GA4 alternative, and a cheap GA4 alternative are usually the same search: a small site wants who visited, which page they opened, where they came from, and whether they did the one action that matters. GA4 is free and very capable. It is also built for teams that live in Google Ads, model attribution, and build custom reports.',
   otherName: 'Google Analytics 4',
   tableTitle: 'Pulzivo and GA4, feature by feature',
   tableIntro:
@@ -54,6 +54,15 @@ export const GA4_ALTERNATIVE = {
       paragraphs: [
         'Write down the questions you open a dashboard to answer. For a docs site, a SaaS landing page, or a side project they are usually: how many people came, which referrer or campaign sent them, which pages they read, and whether they signed up, copied a command, or sent the contact form. Anything you will not look at is data you do not need to collect.',
         'Pulzivo is built around that list. One script tag records page views, clicks, and custom events. Outbound links, downloads, and site search are picked up without a second snippet, including route changes in React, Next.js, Vue, and Angular.',
+      ],
+      bullets: [],
+    },
+    {
+      heading: 'What cheap means when GA4 is already free',
+      paragraphs: [
+        'GA4\'s standard property does not charge a subscription. Calling another tool a cheap GA4 alternative cannot mean "less than free." It means the paid path is a small, published price if you outgrow the free plan, and the product does not ask you to learn explorations before you can read yesterday. Pulzivo\'s list prices are Starter $9, Pro $29, and Enterprise $99 a month. Yearly billing is 20% off. The free plan is 10,000 events a month on one website, with no credit card.',
+        '50% off your first 12 months, launch offer until we reach 100 users. Paid plans are $4.50, $14.50, and $49.50 a month for those 12 months. An event is a page view, a click, or a custom event, so a click-heavy site uses the allowance faster than a quiet blog. Run the free plan before you compare an invoice with a pageview-metered product.',
+        'If you are leaving GA4, keep the existing tag while you try Pulzivo. The steps for running both, and what you give up, are on the switch-from-Google-Analytics page. This page is the comparison. That page is the install.',
       ],
       bullets: [],
     },
@@ -93,6 +102,11 @@ export const GA4_ALTERNATIVE = {
     'BigQuery export': 'Yes',
   }),
   faqs: [
+    {
+      question: 'Is Pulzivo a cheap GA4 alternative?',
+      answer:
+        'GA4\'s standard property is free of charge, so Pulzivo is not cheaper than zero. It is a low, published price if you need more than the free plan: Starter $9, Pro $29, and Enterprise $99 a month, with yearly billing 20% off. The free plan is 10,000 events a month. 50% off your first 12 months, launch offer until we reach 100 users.',
+    },
     {
       question: 'Is Pulzivo a drop-in replacement for GA4?',
       answer:

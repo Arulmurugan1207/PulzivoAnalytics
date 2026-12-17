@@ -1,15 +1,15 @@
 [
   {
     "path": "",
-    "title": "Pulzivo Analytics — Free, Privacy-First Web & Product Analytics",
-    "description": "Free, privacy-first, cookieless web and product analytics in one script tag. Track page views, clicks, custom events and sessions — about 9KB gzip, no personal data collected by default.",
+    "title": "Pulzivo Analytics — Free Privacy-First Analytics",
+    "description": "Free privacy-first web analytics in one script tag. No cookies, no personal data. About 9KB gzip. Free plan: 10,000 events a month.",
     "priority": "1.0",
     "changefreq": "weekly"
   },
   {
     "path": "pricing",
     "title": "Pricing — Free Plan & Paid Tiers | Pulzivo Analytics",
-    "description": "Pulzivo pricing: free for 10,000 events/month. Launch offer is 50% off the first 12 months (list Starter $9, Pro $29, Enterprise $99). No credit card to start.",
+    "description": "Pulzivo pricing: free for 10,000 events/month. Starter $9, Pro $29, Enterprise $99. Yearly billing is 20% off. No credit card to start.",
     "priority": "0.9",
     "changefreq": "monthly"
   },
@@ -29,15 +29,15 @@
   },
   {
     "path": "why-pulzivo",
-    "title": "Why Pulzivo — A Google Analytics Alternative | Pulzivo Analytics",
-    "description": "How Pulzivo compares with Google Analytics and other tools: privacy-first, no cookies, no personal data collected by default, about 9KB gzip, zero configuration, free to start.",
+    "title": "Why Pulzivo vs GA4 | Pulzivo Analytics",
+    "description": "Why Pulzivo instead of GA4: no cookies, no personal data, about 9KB gzip, one script tag, and a free plan of 10,000 events a month.",
     "priority": "0.8",
     "changefreq": "monthly"
   },
   {
     "path": "ga4-alternative",
-    "title": "Google Analytics 4 alternative for small sites | Pulzivo Analytics",
-    "description": "A practical GA4 alternative for small sites: one script, about 9KB gzip, no cookies, no personal data by default, and a free plan of 10,000 events a month.",
+    "title": "GA4 Alternative for Small Sites | Pulzivo Analytics",
+    "description": "A Google Analytics alternative and cheap GA4 alternative for small sites. No cookies, no personal data. About 9KB gzip. Free: 10,000 events/month.",
     "priority": "0.8",
     "changefreq": "monthly"
   },
@@ -50,7 +50,7 @@
   },
   {
     "path": "cookieless-analytics",
-    "title": "Cookieless analytics: how Pulzivo measures a site | Pulzivo Analytics",
+    "title": "Cookieless Analytics | Pulzivo Analytics",
     "description": "What cookieless analytics means in Pulzivo: no cookies, a visitor id that rotates each day in localStorage, and no personal data collected by default.",
     "priority": "0.7",
     "changefreq": "monthly"
@@ -93,13 +93,13 @@
   {
     "path": "tools/utm-builder",
     "title": "UTM campaign URL builder | Pulzivo Analytics",
-    "description": "Build a campaign URL with utm_source, utm_medium, utm_campaign, utm_term, and utm_content. Presets for Google, Facebook, email, X, LinkedIn, WhatsApp, and YouTube. Nothing is uploaded.",
+    "description": "Build a campaign URL with source, medium, campaign, term, and content. Presets for Google, email, and social. Nothing is uploaded.",
     "priority": "0.7",
     "changefreq": "monthly"
   },
   {
     "path": "blog",
-    "title": "Blog — Guides on Simple, Privacy-Friendly Analytics | Pulzivo Analytics",
+    "title": "Simple Analytics Blog | Pulzivo Analytics",
     "description": "Practical guides on simple, privacy-friendly web analytics: choosing a Google Analytics alternative, measuring without cookies, and pricing comparisons.",
     "priority": "0.7",
     "changefreq": "weekly"
@@ -114,7 +114,7 @@
   {
     "path": "privacy",
     "title": "Privacy Policy | Pulzivo Analytics",
-    "description": "How Pulzivo Analytics handles data: cookieless tracking, no personal data collected from your visitors by default, and how account data is stored and protected.",
+    "description": "How Pulzivo handles visitor data: no cookies, no personal data by default, plus how account data is stored and protected.",
     "priority": "0.3",
     "changefreq": "yearly"
   },
@@ -124,5 +124,47 @@
     "description": "The terms of service for the Pulzivo Analytics website, tracking script, dashboard, and paid plans. The free plan includes 10,000 events a month.",
     "priority": "0.3",
     "changefreq": "yearly"
+  },
+  {
+    "path": "privacy-friendly-analytics",
+    "title": "Privacy-Friendly Analytics | Pulzivo Analytics",
+    "description": "Privacy-friendly, cookieless web analytics. No cookies, no personal data. About 9KB gzip. Free plan: 10,000 events a month on one website.",
+    "priority": "0.8",
+    "changefreq": "monthly"
+  },
+  {
+    "path": "simple-website-analytics-small-business",
+    "title": "Simple Analytics for Small Business | Pulzivo Analytics",
+    "description": "Simple website analytics for a small business. One script, no cookies, no personal data. Free plan: 10,000 events a month. Starter is $9.",
+    "priority": "0.7",
+    "changefreq": "monthly"
+  },
+  {
+    "path": "compare",
+    "title": "Compare Analytics Tools | Pulzivo Analytics",
+    "description": "Compare Pulzivo with Plausible, Fathom, PostHog, and GA4. No cookies, no personal data. Free plan: 10,000 events a month.",
+    "priority": "0.8",
+    "changefreq": "monthly"
+  },
+  {
+    "path": "compare/plausible-vs-pulzivo",
+    "title": "Plausible vs Pulzivo | Pulzivo Analytics",
+    "description": "Plausible vs Pulzivo for a small site: cookies, a free events plan, and pageviews. At time of writing, confirm Plausible's price on their site.",
+    "priority": "0.7",
+    "changefreq": "monthly"
+  },
+  {
+    "path": "compare/fathom-vs-pulzivo",
+    "title": "Fathom vs Pulzivo | Pulzivo Analytics",
+    "description": "Fathom vs Pulzivo for a small site. At time of writing, Fathom's public plans start at $15/month. Pulzivo's free plan is 10,000 events.",
+    "priority": "0.7",
+    "changefreq": "monthly"
+  },
+  {
+    "path": "compare/posthog-alternative",
+    "title": "PostHog Alternative | Pulzivo Analytics",
+    "description": "A PostHog alternative for a small site that does not need replay or flags. No cookies, no personal data. Free plan: 10,000 events a month.",
+    "priority": "0.7",
+    "changefreq": "monthly"
   }
 ]

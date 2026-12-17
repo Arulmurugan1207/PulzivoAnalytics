@@ -33,6 +33,16 @@ declare const PulzivoAnalytics: ((cmd: string, ...args: any[]) => void) | undefi
 })
 export class Home implements OnInit, AfterViewInit, OnDestroy {
   readonly latestArticles = latestPosts(blogPosts, 3);
+  readonly guides = [
+    { href: '/ga4-alternative', label: 'Google Analytics alternative' },
+    { href: '/privacy-friendly-analytics', label: 'Privacy-friendly analytics' },
+    { href: '/simple-website-analytics-small-business', label: 'Analytics for a small business' },
+    { href: '/compare', label: 'Compare analytics tools' },
+    { href: '/compare/plausible-vs-pulzivo', label: 'Plausible vs Pulzivo' },
+    { href: '/compare/fathom-vs-pulzivo', label: 'Fathom vs Pulzivo' },
+    { href: '/compare/posthog-alternative', label: 'PostHog alternative' },
+    { href: '/cookieless-analytics', label: 'Cookieless analytics' },
+  ];
   @ViewChild('heroShot') heroShot?: ElementRef<HTMLElement>;
   /** False when the prerendered hero image was kept across bootstrap (see preserve-lcp-hero). */
   readonly useInlineShot = !prerenderedLcpHeroExists();
@@ -67,13 +77,13 @@ export class Home implements OnInit, AfterViewInit, OnDestroy {
   }
 
   constructor(private meta: Meta, private titleService: Title, private authService: AuthService, private analyticsApi: AnalyticsAPIService, private ngZone: NgZone, private router: Router, private http: HttpClient) {
-    this.meta.updateTag({ name: 'description', content: 'The Pulse of Modern Web & Product Analytics. Track page views, clicks, custom events, and user journeys — privacy-first, no cookies, no personal data collected by default.' });
+    this.meta.updateTag({ name: 'description', content: 'Free privacy-first web analytics in one script tag. No cookies, no personal data. About 9KB gzip. Free plan: 10,000 events a month.' });
     this.meta.updateTag({ property: 'og:url', content: 'https://pulzivo.com/' });
-    this.meta.updateTag({ property: 'og:title', content: 'Pulzivo Analytics — The Pulse of Modern Product Analytics' });
-    this.meta.updateTag({ property: 'og:description', content: 'The Pulse of Modern Web & Product Analytics. Privacy-first, cookieless analytics for websites and applications.' });
+    this.meta.updateTag({ property: 'og:title', content: 'Pulzivo Analytics — Free Privacy-First Analytics' });
+    this.meta.updateTag({ property: 'og:description', content: 'Free privacy-first web analytics in one script tag. No cookies, no personal data. About 9KB gzip. Free plan: 10,000 events a month.' });
     this.meta.updateTag({ property: 'twitter:url', content: 'https://pulzivo.com/' });
-    this.meta.updateTag({ property: 'twitter:title', content: 'Pulzivo Analytics — The Pulse of Modern Product Analytics' });
-    this.meta.updateTag({ property: 'twitter:description', content: 'The Pulse of Modern Web & Product Analytics. Privacy-first, cookieless analytics for websites and applications.' });
+    this.meta.updateTag({ property: 'twitter:title', content: 'Pulzivo Analytics — Free Privacy-First Analytics' });
+    this.meta.updateTag({ property: 'twitter:description', content: 'Free privacy-first web analytics in one script tag. No cookies, no personal data. About 9KB gzip. Free plan: 10,000 events a month.' });
   }
 
   features = [

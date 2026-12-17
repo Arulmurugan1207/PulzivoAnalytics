@@ -1,0 +1,88 @@
+<article class="guide">
+  <header class="guide-hero">
+    <p class="guide-kicker">{{ kicker }}</p>
+    <h1>Compare Pulzivo with other analytics tools</h1>
+    <p class="guide-lede">{{ lede }}</p>
+    <div class="guide-actions">
+      <a class="guide-btn" routerLink="/signup" (click)="track(trackId + '_hero')">Start free</a>
+      <a class="guide-btn guide-btn-ghost" routerLink="/pricing">See pricing</a>
+    </div>
+    <p class="guide-note">Free plan: 10,000 events/month. No cookies, no personal data collected by default. The core script is about 9KB gzip.</p>
+  </header>
+
+  @for (section of sections; track section.heading) {
+    <section class="guide-section">
+      <h2>{{ section.heading }}</h2>
+      @for (para of section.paragraphs; track para) {
+        <p>{{ para }}</p>
+      }
+    </section>
+  }
+
+  <section class="guide-section">
+    <h2>At a glance</h2>
+    <p>Cells are short on purpose. Each linked page has the longer version and the date of any competitor figure. Pulzivo list prices are Starter $9, Pro $29, and Enterprise $99 a month, with yearly billing 20% off. 50% off your first 12 months, launch offer until we reach 100 users.</p>
+    <div class="compare-wrap">
+      <table class="compare-table">
+        <thead>
+          <tr>
+            <th scope="col">Question</th>
+            @for (col of columns; track col) {
+              <th scope="col">{{ col }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows; track row.feature) {
+            <tr>
+              <th scope="row">{{ row.feature }}</th>
+              @for (cell of row.cells; track $index) {
+                <td>{{ cell }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="guide-section">
+    <h2>Open a comparison</h2>
+    <ul>
+      <li><a routerLink="/ga4-alternative">Google Analytics alternative</a> for GA4, including what cheap means when GA4 is free.</li>
+      <li><a routerLink="/switch-from-google-analytics">Switch from Google Analytics</a> when you want the install steps beside the tag you already have.</li>
+      <li><a routerLink="/privacy-friendly-analytics">Privacy-friendly analytics</a> for cookieless web analytics and what that phrase does not promise.</li>
+      <li><a routerLink="/simple-website-analytics-small-business">Simple website analytics for a small business</a>.</li>
+      <li><a routerLink="/compare/plausible-vs-pulzivo">Plausible vs Pulzivo</a> and the <a routerLink="/compare/plausible">feature table</a>.</li>
+      <li><a routerLink="/compare/fathom-vs-pulzivo">Fathom vs Pulzivo</a> and the <a routerLink="/compare/fathom">feature table</a>.</li>
+      <li><a routerLink="/compare/posthog-alternative">PostHog alternative</a> for a site that does not need the suite.</li>
+      <li><a routerLink="/compare/google-analytics">Pulzivo vs Google Analytics 4</a> and <a routerLink="/compare/simple-analytics">Pulzivo vs Simple Analytics</a>.</li>
+      <li><a routerLink="/cookieless-analytics">How Pulzivo measures without a cookie</a>.</li>
+    </ul>
+  </section>
+
+  <section class="guide-faq">
+    <h2>Questions</h2>
+    @for (item of faqs; track item.question) {
+      <details class="guide-faq-item">
+        <summary>{{ item.question }}</summary>
+        <p>{{ item.answer }}</p>
+      </details>
+    }
+  </section>
+
+  <section class="guide-cta">
+    <h2>Start free, then decide</h2>
+    <p>Paste one script tag. No credit card on the free plan of 10,000 events a month. 50% off your first 12 months, launch offer until we reach 100 users.</p>
+    <div class="guide-actions">
+      <a class="guide-btn" routerLink="/signup" (click)="track(trackId + '_cta')">Create a free account</a>
+      <a class="guide-btn guide-btn-ghost" routerLink="/docs">Installation docs</a>
+    </div>
+  </section>
+
+  <nav class="guide-related" aria-label="Related guides">
+    @for (link of related; track link.href) {
+      <a [routerLink]="link.href">{{ link.label }}</a>
+    }
+  </nav>
+</article>
