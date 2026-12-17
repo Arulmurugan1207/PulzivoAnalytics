@@ -189,6 +189,19 @@
   }
 }
 
+.feat-hero-note {
+  margin: 1rem auto 0;
+  max-width: 40rem;
+  color: #64748b;
+  font-size: 0.95rem;
+}
+
+.feat-bottom-cta .feat-switch {
+  margin: -1rem 0 1.25rem;
+  a { color: #2563eb; font-weight: 650; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+}
+
 .feat-cta-actions {
   display: flex;
   justify-content: center;

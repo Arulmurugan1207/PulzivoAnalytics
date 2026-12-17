@@ -8,7 +8,7 @@
       <button pButton type="button" label="Start free" icon="pi pi-arrow-right" iconPos="right" routerLink="/signup" (click)="track('why')" [queryParams]="{utm_source: 'why', utm_medium: 'hero', utm_campaign: 'start-free'}" class="glow-button"></button>
       <button pButton type="button" label="View docs" icon="pi pi-book" class="p-button-outlined hero-secondary" routerLink="/docs" [queryParams]="{utm_source: 'why', utm_medium: 'hero', utm_campaign: 'docs'}"></button>
     </div>
-    <p class="hero-note">Free plan: 10K events/month. No credit card.</p>
+    <p class="hero-note">Free plan: 10,000 events/month. No credit card. Paid plans are $9, $29, and $99 USD a month.</p>
   </div>
 </section>
 
@@ -109,7 +109,7 @@
           </tr>
           <tr>
             <th scope="row">Price to start</th>
-            <td class="is-us">Free, 10K events/mo</td>
+            <td class="is-us">Free, 10,000 events/mo</td>
             <td>Free</td>
             <td>Paid plans with a free trial</td>
           </tr>
@@ -117,6 +117,7 @@
       </table>
     </div>
     <p class="compare-note"><i class="pi pi-info-circle"></i> Competitor details are general and based on their public product pages; plans change, so check each vendor for current details. If you need Google Ads integration or BigQuery export, GA4 is still the better fit.</p>
+    <p class="center"><a routerLink="/switch-from-google-analytics" class="text-link">Switch from GA4 and run both during a trial <i class="pi pi-arrow-right"></i></a></p>
   </div>
 </section>
 
@@ -132,7 +133,7 @@
       <a class="price-card" routerLink="/signup" [queryParams]="{ plan: 'free' }" (click)="track('why_pricing', 'free')">
         <h3>Free</h3>
         <div class="price">$0</div>
-        <p>10K events/month</p>
+        <p>10,000 events/month</p>
       </a>
       @for (p of paidPlans; track p.plan) {
         <a class="price-card" [class.featured]="p.featured" routerLink="/signup" [queryParams]="{ plan: p.plan }" (click)="track('why_pricing', p.plan)">

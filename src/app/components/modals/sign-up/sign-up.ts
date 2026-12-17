@@ -18,7 +18,7 @@ import {
   splitPersonName,
 } from '../../../auth/signup-payload';
 import { trackConversion } from '../../../analytics/conversion';
-import { readIntentPlan, rememberIntentPlan } from '../../../analytics/intent-plan';
+import { normalizePlan, readIntentPlan, rememberIntentPlan } from '../../../analytics/intent-plan';
 import { TurnstileWidget } from './turnstile-widget';
 
 function passwordRules(control: AbstractControl): ValidationErrors | null {
@@ -73,6 +73,8 @@ export class SignUp {
   readonly turnstileEnabled = isTurnstileSiteKeyConfigured(environment.turnstileSiteKey);
 
   visible = false;
+  /** Plan from the /signup?plan= query. Null means the free plan note. */
+  intentPlan: 'free' | 'starter' | 'pro' | 'enterprise' | null = null;
   loading = false;
   errorMessage = '';
   turnstileToken = '';
@@ -99,7 +101,19 @@ export class SignUp {
     this.turnstileError = '';
     const fromUrl = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('plan') : null;
     const plan = rememberIntentPlan(fromUrl) || readIntentPlan();
+    this.syncIntent();
     trackConversion('signup_start', plan ? { location: 'signup', plan } : { location: 'signup' });
+    // /signup?plan= is often committed after this modal opens. Read the URL again.
+    this.zone.runOutsideAngular(() => {
+      setTimeout(() => this.zone.run(() => this.syncIntent()), 0);
+      setTimeout(() => this.zone.run(() => this.syncIntent()), 50);
+    });
+  }
+
+  /** Show the plan named in the address bar. A header Start free has no plan. */
+  syncIntent(): void {
+    const raw = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('plan') : null;
+    this.intentPlan = normalizePlan(raw);
   }
 
   hide() {

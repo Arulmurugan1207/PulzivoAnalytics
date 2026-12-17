@@ -37,6 +37,18 @@
 .guide p { margin: 0 0 0.85rem; }
 .guide ul { margin: 0 0 0.85rem; padding-left: 1.2rem; }
 .guide li { margin: 0.35rem 0; }
+.guide-steps { margin: 0 0 0.85rem; padding-left: 1.2rem; }
+.guide pre {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 1rem;
+  border-radius: 10px;
+  overflow-x: auto;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  margin: 0 0 0.85rem;
+}
+.guide pre code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 .compare-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 12px; margin: 0.5rem 0 0.75rem; }
 .compare-table { width: 100%; border-collapse: collapse; min-width: 28rem; font-size: 0.95rem; }

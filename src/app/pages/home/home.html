@@ -12,7 +12,7 @@
         <a routerLink="/signup" (click)="trackCta('hero')" class="h-btn h-btn-primary">Start free <i class="pi pi-arrow-right"></i></a>
         <a routerLink="/demo" (click)="trackCta('hero_demo')" class="h-btn h-btn-ghost"><i class="pi pi-eye"></i> View live demo</a>
       </div>
-      <p class="h-note">Free plan: 10K events/month · No credit card</p>
+      <p class="h-note">Free for 10,000 events/month. No credit card. Starter, Pro, and Enterprise are $9, $29, and $99 USD a month.@if (launchOffer.active) { Checkout charges ${{ formatPlanAmount(discountedAmount(9, launchOffer.percent)) }}, ${{ formatPlanAmount(discountedAmount(29, launchOffer.percent)) }}, and ${{ formatPlanAmount(discountedAmount(99, launchOffer.percent)) }} for the first {{ launchOffer.months }} months. }</p>
     </div>
     <div class="h-demo">
       <div class="h-demo-shot" #heroShot>
@@ -74,7 +74,10 @@
     <div>
       <h2>Lighter than GA4. More than a page counter.</h2>
       <p>GA4 is powerful but complex and uses cookies. Pulzivo keeps the dashboard simple like Plausible or Fathom, and adds product analytics: auto click tracking, funnels, goals and revenue.</p>
-      <a routerLink="/why-pulzivo" [queryParams]="{utm_source: 'home', utm_medium: 'why-teaser'}" class="h-link">See the honest comparison <i class="pi pi-arrow-right"></i></a>
+      <div class="h-compare-links">
+        <a routerLink="/why-pulzivo" [queryParams]="{utm_source: 'home', utm_medium: 'why-teaser'}" class="h-link">See the honest comparison <i class="pi pi-arrow-right"></i></a>
+        <a routerLink="/switch-from-google-analytics" [queryParams]="{utm_source: 'home', utm_medium: 'why-teaser', utm_campaign: 'switch-ga4'}" class="h-link">Switch from GA4 <i class="pi pi-arrow-right"></i></a>
+      </div>
     </div>
     <ul class="h-checks">
       <li><i class="pi pi-check"></i> No cookies, no personal data collected by default; respects Do Not Track and GPC</li>

@@ -1054,6 +1054,10 @@ const PAGES = {
     template: 'src/app/pages/guides/ga4-alternative/ga4-alternative.html',
     component: 'src/app/pages/guides/ga4-alternative/ga4-alternative.ts',
   },
+  'switch-from-google-analytics': {
+    template: 'src/app/pages/guides/switch-from-ga4/switch-from-ga4.html',
+    component: 'src/app/pages/guides/switch-from-ga4/switch-from-ga4.ts',
+  },
   'cookieless-analytics': {
     template: 'src/app/pages/guides/cookieless-analytics/cookieless-analytics.html',
     component: 'src/app/pages/guides/cookieless-analytics/cookieless-analytics.ts',

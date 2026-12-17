@@ -42,6 +42,13 @@
     "changefreq": "monthly"
   },
   {
+    "path": "switch-from-google-analytics",
+    "title": "Switch from Google Analytics 4 | Pulzivo Analytics",
+    "description": "Run Pulzivo next to GA4: what you keep, what you lose, and how to add the ~9KB gzip script. Free plan is 10,000 events/month. No credit card to start.",
+    "priority": "0.8",
+    "changefreq": "monthly"
+  },
+  {
     "path": "cookieless-analytics",
     "title": "Cookieless analytics: how Pulzivo measures a site | Pulzivo Analytics",
     "description": "What cookieless analytics means in Pulzivo: no cookies, a visitor id that rotates each day in localStorage, and no personal data collected by default.",

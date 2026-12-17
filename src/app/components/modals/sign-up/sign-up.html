@@ -17,6 +17,16 @@
   <div class="sign-up-content">
     <form id="sign-up-form" [formGroup]="form" (ngSubmit)="onSignUp()">
 
+      @if (intentPlan === 'starter') {
+        <p class="intent-note">You picked Starter, listed at $9/month. Creating the account does not ask for a card. Upgrade from the dashboard. The launch offer is applied at checkout when it is on.</p>
+      } @else if (intentPlan === 'pro') {
+        <p class="intent-note">You picked Pro, listed at $29/month. Creating the account does not ask for a card. Upgrade from the dashboard. The launch offer is applied at checkout when it is on.</p>
+      } @else if (intentPlan === 'enterprise') {
+        <p class="intent-note">You picked Enterprise, listed at $99/month. Creating the account does not ask for a card. Upgrade from the dashboard. The launch offer is applied at checkout when it is on.</p>
+      } @else {
+        <p class="intent-note">Free plan: 10,000 events/month. Creating the account does not ask for a card.</p>
+      }
+
       @if (errorMessage) {
         <div class="form-error-banner" role="alert">{{ errorMessage }}</div>
       }

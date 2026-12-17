@@ -13,6 +13,7 @@
       </p>
       @if (launchOffer.active) {
         <p class="launch-banner">{{ launchOfferLine(launchOffer.percent, launchOffer.months) }}</p>
+        <p class="launch-explain">The crossed-out amount is the list price for the billing period you selected. The price beside it is what checkout charges for the first {{ launchOffer.months }} months. After that, the list price applies. Monthly list prices are Starter $9, Pro $29, and Enterprise $99 USD. Yearly billing is 20% off those monthly prices, and the launch discount applies to that yearly amount for the first year.</p>
         @if (launchSpotsLabel(launchOffer)) {
           <p class="launch-spots">{{ launchSpotsLabel(launchOffer) }}</p>
         }
@@ -100,6 +101,15 @@
               (click)="selectPlan(plan)"
               class="plan-cta">
             </button>
+            @if (!isLoggedIn) {
+              <p class="plan-cta-note">
+                @if (plan.price === 0) {
+                  No credit card. 10,000 events/month on one website.
+                } @else {
+                  Creating the account does not ask for a card. Upgrade from the dashboard.@if (launchOffer.active) { The launch price is applied at checkout. }
+                }
+              </p>
+            }
 
             <details class="plan-features" open>
               <summary class="features-label">
@@ -210,7 +220,7 @@
             <div class="point-icon"><i class="pi pi-bolt"></i></div>
             <div class="point-content">
               <h3>Small sites &amp; creators</h3>
-              <p><strong>Starter</strong> gives you 100K events, 2 websites, 6-month retention, session analytics, UTM attribution, and email support at @if (launchOffer.active) { <s>$9/mo</s> {{ planPriceLabel(9, 'month', launchOffer.percent) }} for the first 12 months. } @else { $9/mo. } Custom events are included on Free.</p>
+              <p><strong>Starter</strong> is 100,000 events, 2 websites, 6-month retention, sessions, unique visitors, UTM attribution, and email support at @if (launchOffer.active) { <s>$9/mo</s> {{ planPriceLabel(9, 'month', launchOffer.percent) }} for the first 12 months. } @else { $9/mo. } Page views, clicks, scroll depth, and Web Vitals are already on Free.</p>
             </div>
           </div>
 
@@ -218,7 +228,7 @@
             <div class="point-icon"><i class="pi pi-chart-line"></i></div>
             <div class="point-content">
               <h3>Growing businesses</h3>
-              <p><strong>Pro</strong> unlocks the full analytics suite — scroll depth, sessions, entry/exit pages, unique visitors, geographic data, UTM attribution, and CSV exports at @if (launchOffer.active) { <s>$29/mo</s> {{ planPriceLabel(29, 'month', launchOffer.percent) }} for the first 12 months. } @else { $29/mo. }</p>
+              <p><strong>Pro</strong> adds performance metrics, JavaScript error capture, opt-in user identification (an id you supply), and CSV export at @if (launchOffer.active) { <s>$29/mo</s> {{ planPriceLabel(29, 'month', launchOffer.percent) }} for the first 12 months. } @else { $29/mo. } It includes Starter’s sessions and UTM attribution.</p>
             </div>
           </div>
 
@@ -226,7 +236,7 @@
             <div class="point-icon"><i class="pi pi-globe"></i></div>
             <div class="point-content">
               <h3>Enterprise-grade</h3>
-              <p><strong>Enterprise</strong> adds form tracking, error monitoring, Web Vitals, rage/dead click detection, heatmap data, tooltip UX insights, browser/OS detection, API access, and priority support at @if (launchOffer.active) { <s>$99/mo</s> {{ planPriceLabel(99, 'month', launchOffer.percent) }} for the first 12 months. } @else { $99/mo. }</p>
+              <p><strong>Enterprise</strong> adds form tracking and abandonment, rage clicks and dead clicks, heatmap data, and API access at @if (launchOffer.active) { <s>$99/mo</s> {{ planPriceLabel(99, 'month', launchOffer.percent) }} for the first 12 months. } @else { $99/mo. } Web Vitals (LCP, INP, and CLS) are on every plan, including Free.</p>
             </div>
           </div>
         </div>
@@ -234,6 +244,17 @@
         <div class="help-cta">
           <p>Still have questions? <a routerLink="/contact" class="contact-link">Talk to our team <i class="pi pi-arrow-right"></i></a></p>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pricing-close">
+    <div class="container">
+      <h2>Start on the free plan</h2>
+      <p>10,000 events/month on one website. No credit card. Starter is $9, Pro is $29, and Enterprise is $99 USD a month. Yearly billing is 20% off.@if (launchOffer.active) { {{ launchOfferLine(launchOffer.percent, launchOffer.months) }} Checkout applies that price for the first {{ launchOffer.months }} months. }</p>
+      <div class="pricing-close-actions">
+        <a class="pricing-close-primary" routerLink="/signup">Start free</a>
+        <a class="pricing-close-secondary" routerLink="/switch-from-google-analytics">Switching from GA4?</a>
       </div>
     </div>
   </section>

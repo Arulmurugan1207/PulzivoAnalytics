@@ -154,6 +154,7 @@ function siteNav(asOf) {
     ...visiblePosts(asOf).map((p) => [`/blog/${p.slug}`, p.title]),
     ['/privacy', 'Privacy'],
     ['/terms', 'Terms'],
+    ['/switch-from-google-analytics', 'Switch from Google Analytics 4'],
     ['/ga4-alternative', 'GA4 alternative'],
     ['/cookieless-analytics', 'Cookieless analytics'],
     ['/compare/plausible', 'Pulzivo vs Plausible'],
@@ -181,7 +182,7 @@ function staticBody(page, asOf) {
           .join('')}</ul></nav>`
       : '';
     const cta =
-      '<aside class="post-cta"><h2>Start free</h2><p>One script tag. No cookies, no personal data collected by default. The free plan includes 10,000 events a month, and you don’t need a credit card.</p><a href="/signup">Start free</a><p class="post-cta-links"><a href="/features">Features</a><a href="/pricing">Pricing</a></p></aside>';
+      '<aside class="post-cta"><h2>Start free</h2><p>One script tag. No cookies, no personal data collected by default. The free plan includes 10,000 events a month, and you don’t need a credit card. Starter is $9, Pro is $29, and Enterprise is $99 a month. The launch offer takes 50% off the first 12 months and is applied at checkout.</p><a href="/signup">Start free</a><p class="post-cta-links"><a href="/features">Features</a><a href="/pricing">Pricing</a><a href="/switch-from-google-analytics">Switch from GA4</a></p></aside>';
     const crumb = `<nav class="post-crumb" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/blog">Blog</a></li><li><span aria-current="page">${esc(p.title)}</span></li></ol></nav>`;
     inner = `<article class="prerendered">${crumb}<h1>${esc(p.title)}</h1><p class="post-meta"><time datetime="${esc(day)}">${esc(p.date)}</time> <span class="reading-time">${esc(label)}</span></p>${html}${relatedHtml}${cta}</article>`;
   } else {

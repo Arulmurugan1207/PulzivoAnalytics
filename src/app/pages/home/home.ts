@@ -5,6 +5,7 @@ import { HttpClient } from '@angular/common/http';
 import { Router, RouterModule } from '@angular/router';
 import { Subscription, timeout } from 'rxjs';
 import { trackConversion } from '../../analytics/conversion';
+import { rememberIntentPlan } from '../../analytics/intent-plan';
 import { AuthService } from '../../services/auth.service';
 import blogPosts from '../blog/published-posts.json';
 import { latestPosts } from '../blog/schedule';
@@ -92,16 +93,16 @@ export class Home implements OnInit, AfterViewInit, OnDestroy {
   ];
 
   plans = [
-    { name: 'Free',       plan: 'free',       monthly: 0,  price: '$0',  per: false, desc: '10K events/month', featured: false },
-    { name: 'Starter',    plan: 'starter',    monthly: 9,  price: '$9',  per: true,  desc: 'Sessions, scroll depth, UTM attribution', featured: true },
-    { name: 'Pro',        plan: 'pro',        monthly: 29, price: '$29', per: true,  desc: 'Opt-in user identification and performance', featured: false },
-    { name: 'Enterprise', plan: 'enterprise', monthly: 99, price: '$99', per: true,  desc: 'Errors, rage clicks, Web Vitals', featured: false },
+    { name: 'Free',       plan: 'free',       monthly: 0,  price: '$0',  per: false, desc: '10,000 events/month. Page views, clicks, scroll, Web Vitals.', featured: false },
+    { name: 'Starter',    plan: 'starter',    monthly: 9,  price: '$9',  per: true,  desc: 'Sessions, unique visitors, UTM attribution', featured: true },
+    { name: 'Pro',        plan: 'pro',        monthly: 29, price: '$29', per: true,  desc: 'Opt-in user ids, JavaScript errors, CSV export', featured: false },
+    { name: 'Enterprise', plan: 'enterprise', monthly: 99, price: '$99', per: true,  desc: 'Forms, rage clicks, unlimited events', featured: false },
   ];
 
   faqs = [
     { q: 'Do I need a cookie banner?', a: 'Pulzivo sets no cookies and collects no personal data by default, but it does store anonymous visitor and session IDs in the browser\'s local storage. Depending on your region (for example the EU under the ePrivacy rules) that may still require consent. You can respect visitor choices with PulzivoAnalytics.optOut() / optIn(), and Do Not Track and Global Privacy Control are honored by default. Check with your legal advisor for your situation.' },
     { q: 'How do I install it?', a: 'Paste one script tag into your <head>. It works with plain HTML, WordPress, Shopify, Webflow and single-page apps like React, Next.js, Vue and Angular.' },
-    { q: 'Is there really a free plan?', a: 'Yes. The Free plan includes 10K events per month with page views, clicks, custom events, goals and revenue. No credit card required.' },
+    { q: 'Is there really a free plan?', a: 'Yes. The Free plan includes 10,000 events per month with page views, clicks, custom events, scroll depth, Web Vitals, goals and revenue. No credit card required. Starter is $9/month, Pro is $29/month, and Enterprise is $99/month.' },
     { q: 'Can I exclude my own visits?', a: 'Yes. Turn on owner mode once in your browser (or open any page with ?pulz_owner=1 on mobile) and your visits are ignored.' },
   ];
 
@@ -203,6 +204,7 @@ export class Home implements OnInit, AfterViewInit, OnDestroy {
   }
 
   trackCta(location: string, plan?: string) {
+    if (plan) rememberIntentPlan(plan);
     trackConversion('cta_click', plan ? { location, plan } : { location });
   }
 
