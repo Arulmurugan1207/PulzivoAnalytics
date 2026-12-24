@@ -10,12 +10,18 @@
  * stand out. This script checks the homepage strictly and /pricing only
  * for an off-site redirect.
  *
+ * A dropped connection is retried twice, 25 seconds apart. A response that is
+ * already an off-site redirect, a wrong canonical, or any other homepage
+ * problem is not retried: those are the hijack signals.
+ *
  * Usage: node scripts/check-homepage-redirect.js [--origin https://pulzivo.com]
  */
 
 const { USER_AGENTS, extractTitle, linkHrefs } = require('./site-integrity');
 
 const ALLOWED_HOST = 'pulzivo.com';
+const FETCH_RETRIES = 2;
+const FETCH_RETRY_DELAY_MS = 25000;
 
 function arg(name, fallback) {
   const index = process.argv.indexOf(name);
@@ -138,6 +144,55 @@ function problemsFor(request, response) {
   return request.role === 'homepage' ? assessHomepage(input) : assessInnerPage(input);
 }
 
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Fetch each request. A thrown fetch error is retried FETCH_RETRIES times.
+ * An HTTP response is judged once, including 301s and spam canonicals.
+ */
+async function runChecks({
+  origin,
+  stamp,
+  fetchImpl = fetchManual,
+  sleep = delay,
+  retries = FETCH_RETRIES,
+  retryDelayMs = FETCH_RETRY_DELAY_MS,
+} = {}) {
+  const requests = buildRequests(origin, stamp);
+  const problems = [];
+  const rows = [];
+  for (const request of requests) {
+    let response = null;
+    let attempt = 0;
+    for (;;) {
+      try {
+        response = await fetchImpl(request.url, request.userAgent);
+        break;
+      } catch (error) {
+        if (attempt >= retries) {
+          const problem = `${request.name} fetch failed: ${error.message}`;
+          problems.push(problem);
+          rows.push({ request, problems: [problem] });
+          break;
+        }
+        attempt += 1;
+        const seconds = Math.round(retryDelayMs / 1000);
+        console.error(
+          `${request.name} fetch failed (${error.message}); retry ${attempt} of ${retries} in ${seconds}s`,
+        );
+        await sleep(retryDelayMs);
+      }
+    }
+    if (!response) continue;
+    const found = problemsFor(request, response);
+    rows.push({ request, problems: found });
+    for (const problem of found) problems.push(problem);
+  }
+  return { problems, rows, requests };
+}
+
 async function fetchManual(url, userAgent) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
@@ -177,23 +232,7 @@ function cacheNote(rows) {
 
 async function main() {
   const origin = arg('--origin', 'https://pulzivo.com');
-  const requests = buildRequests(origin, Date.now());
-  const problems = [];
-  const rows = [];
-  for (const request of requests) {
-    let response;
-    try {
-      response = await fetchManual(request.url, request.userAgent);
-    } catch (error) {
-      const problem = `${request.name} fetch failed: ${error.message}`;
-      problems.push(problem);
-      rows.push({ request, problems: [problem] });
-      continue;
-    }
-    const found = problemsFor(request, response);
-    rows.push({ request, problems: found });
-    for (const problem of found) problems.push(problem);
-  }
+  const { problems, rows, requests } = await runChecks({ origin, stamp: Date.now() });
   const note = cacheNote(rows);
   if (note) console.error(note);
   if (problems.length) {
@@ -208,12 +247,15 @@ async function main() {
 }
 
 module.exports = {
+  FETCH_RETRIES,
+  FETCH_RETRY_DELAY_MS,
   assessHomepage,
   assessInnerPage,
   buildRequests,
   classifyLocation,
   problemsFor,
   refreshUrls,
+  runChecks,
   workflowError,
 };
 

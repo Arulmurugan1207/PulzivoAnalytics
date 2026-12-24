@@ -5,29 +5,64 @@ name: Homepage and htaccess guard
 # failing on an undeployed blog post, so a new homepage 301 is easy to miss
 # there. This file does not follow redirects and does not upload.
 #
-# Every 30 minutes, plus manual runs. Minute 17 and 47 avoid the top of the
-# hour. GitHub cron is UTC and can start late. Scheduled workflows run only
-# from the default branch. A failed scheduled run is emailed by GitHub to the
-# account that introduced this cron (or later edits it). Actions email
-# notifications have to be on. This file does not send mail itself.
+# Every 30 minutes, plus manual runs, plus once after each successful
+# Deploy to cPanel. Minute 17 and 47 avoid the top of the hour. GitHub cron
+# is UTC and can start late. Scheduled workflows run only from the default
+# branch. A failed scheduled run is emailed by GitHub to the account that
+# introduced this cron (or later edits it). Actions email notifications
+# have to be on. This file does not send mail itself.
+#
+# A guard that reads the homepage or .htaccess while Deploy to cPanel is
+# uploading sees a short file or a dropped connection and fails even though
+# the site is fine. This file does not share a concurrency group with that
+# deploy: the group would queue the deploy behind this guard, or cancel it.
+# Instead the first job lists Deploy to cPanel runs and waits until none are
+# in progress and the newest one has been finished for 3 minutes. It gives
+# up the wait after about 10 minutes and checks anyway. The scripts retry a
+# homepage fetch error, an FTP login timeout, and a plain byte mismatch.
+# An off-site redirect, a spam canonical, or a byte mismatch that is still
+# there after those retries still fails the run.
 
 on:
   schedule:
     - cron: '17,47 * * * *'
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Deploy to cPanel"]
+    types: [completed]
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: homepage-htaccess-guard
   cancel-in-progress: false
 
 jobs:
+  deploy-quiet:
+    name: Wait out Deploy to cPanel
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # workflow_run also fires when the deploy fails or is cancelled. Check
+    # only after a success. The 30-minute schedule still covers a deploy
+    # that stopped halfway through the upload.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Wait until Deploy to cPanel is quiet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python3 scripts/htaccess-guard.py wait-for-deploy
+
   homepage:
     name: Homepage is not redirected
+    needs: deploy-quiet
+    if: always() && needs.deploy-quiet.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -40,11 +75,12 @@ jobs:
 
   htaccess:
     name: Docroot htaccess matches the repo
+    needs: deploy-quiet
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     # A workflow_dispatch from another branch would run that branch's script
     # with the FTP secret. Scheduled runs are already on the default branch.
-    if: github.ref == 'refs/heads/main'
+    if: always() && needs.deploy-quiet.result == 'success' && github.ref == 'refs/heads/main'
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
