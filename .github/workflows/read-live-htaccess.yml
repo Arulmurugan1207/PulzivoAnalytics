@@ -1,0 +1,33 @@
+# TEMPORARY incident-response workflow. Do not merge to main.
+# Read-only: list the cPanel docroot and print .htaccess. No uploads, no deletes.
+
+name: Read live htaccess (temporary)
+
+on:
+  push:
+    branches:
+      - cursor/restore-homepage-d39c
+    paths:
+      - scripts/read-live-htaccess.py
+      - .github/workflows/read-live-htaccess.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: read-live-htaccess-d39c
+  cancel-in-progress: false
+
+jobs:
+  read-htaccess:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: List docroot and download .htaccess
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: python3 scripts/read-live-htaccess.py
