@@ -14,8 +14,7 @@ import { CheckboxModule } from 'primeng/checkbox';
 import { InputTextModule } from 'primeng/inputtext';
 import { MessageService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
-import {forkJoin, of, Subscription} from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import {forkJoin, Subscription} from 'rxjs';
 import { RouterLink } from '@angular/router';
 import { AnalyticsDataService, DateRange } from '../../../services/analytics-data.service';
 import { ApiKeysService, ApiKey } from '../../../services/api-keys.service';
@@ -30,6 +29,7 @@ import {
   rangeExportLines,
   viewerTimeZone,
 } from '../../../utils/date-range';
+import { dashboardReadError, readErrorStatus } from '../dashboard-read-error';
 
 interface ReportTemplate {
   id: string;
@@ -466,10 +466,11 @@ export class DashboardReports implements OnInit, OnDestroy {
     forkJoin({
       metrics:    this.analyticsDataService.getMetrics(dateRange, this.selectedApiKey),
       comparison: this.analyticsDataService.getMetricsComparison(dateRange, this.selectedApiKey)
-    }).pipe(catchError(() => of({ metrics: {}, comparison: { trends: {} } }))).subscribe({
+    }).subscribe({
       next: ({ metrics, comparison }: any) => {
         this.buildReportMetrics(metrics, comparison?.trends || {});
-      }
+      },
+      error: (err) => this.failReport(dashboardReadError('Couldn’t load this report.', readErrorStatus(err)).message)
     });
 
     if (this.activeView() === 'custom') {
