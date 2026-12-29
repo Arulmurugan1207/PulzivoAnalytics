@@ -19,6 +19,7 @@ import { InstallStatusService } from '../../growth/install-status.service';
 import { UsageService } from '../../growth/usage.service';
 import { UpgradePromptComponent } from '../../growth/upgrade-prompt';
 import { FOUNDER_OFFER, formatPeriodEnd, isFreePlan, proBenefitLines, usageLevel, PRO_PLAN_BENEFITS } from '../../growth/usage.logic';
+import { lastNCalendarDays } from '../../utils/date-range';
 
 // App owner email
 const APP_OWNER_EMAIL = 'arul007rajmathy@gmail.com';
@@ -172,11 +173,9 @@ export class Dashboard implements OnInit, OnDestroy {
       this.apiKeysService.loadAvailableApiKeys().subscribe()
     );
 
-    // Default date range: last 7 days
-    this.dateRangeSubject.next({
-      startDate: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
-      endDate: new Date()
-    });
+    // Default date range: last 7 local calendar days, including today
+    const [startDate, endDate] = lastNCalendarDays(7);
+    this.dateRangeSubject.next({ startDate, endDate });
 
     this.buildSidebarItems();
   }

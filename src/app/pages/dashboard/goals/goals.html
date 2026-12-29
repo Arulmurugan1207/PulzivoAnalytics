@@ -9,6 +9,9 @@
       <button type="button" [class.on]="range === '30'" (click)="setRange('30')">30 days</button>
     </div>
   </header>
+  @if (rangeLabel) {
+    <p class="goals-range-label">{{ rangeLabel }}</p>
+  }
 
   <form class="goals-add" (ngSubmit)="add()">
     <select [(ngModel)]="draftType" name="type">

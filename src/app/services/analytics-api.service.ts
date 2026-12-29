@@ -7,6 +7,7 @@ import { UserAPIKeysResponse, APIKey } from './api-key.model';
 import { ApiKeysService } from './api-keys.service';
 import { environment } from '../../environments/environment';
 import { analyticsUnreachableConsole } from './analytics-unreachable';
+import { lastNCalendarDays } from '../utils/date-range';
 
 export interface DateRange {
   startDate: Date;
@@ -37,8 +38,11 @@ export class AnalyticsAPIService {
     let end: any = (dateRange as any).endDate;
     if (start && !(start instanceof Date)) start = new Date(start);
     if (end && !(end instanceof Date)) end = new Date(end);
-    if (!valid(end)) end = new Date();
-    if (!valid(start)) start = new Date(end.getTime() - 30 * 86400000);
+    if (!valid(end) || !valid(start)) {
+      const [fallbackStart, fallbackEnd] = lastNCalendarDays(30);
+      if (!valid(start)) start = fallbackStart;
+      if (!valid(end)) end = fallbackEnd;
+    }
     return `&startDate=${start.toISOString()}&endDate=${end.toISOString()}`;
   }
 

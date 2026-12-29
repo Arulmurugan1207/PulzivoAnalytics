@@ -22,6 +22,14 @@ import { ApiKeysService, ApiKey } from '../../../services/api-keys.service';
 import { AuthService } from '../../../services/auth.service';
 import { environment } from '../../../../environments/environment';
 import { FounderOfferComponent } from '../../../growth/founder-offer';
+import {
+  dashboardPresetRange,
+  formatDateRangeLabel,
+  lastNCalendarDays,
+  normalizeCustomRange,
+  rangeExportLines,
+  viewerTimeZone,
+} from '../../../utils/date-range';
 
 interface ReportTemplate {
   id: string;
@@ -276,11 +284,9 @@ export class DashboardReports implements OnInit, OnDestroy {
   }
 
   initializeDateRange() {
-    const end = new Date();
-    const start = new Date();
-    start.setDate(start.getDate() - 30);
-    this.dateRangeValue = [start, end];
+    this.dateRangeValue = dashboardPresetRange('last30');
     this.tempDateRange = [...this.dateRangeValue];
+    this.updateDateRangeLabel();
   }
 
   private getAuthHeaders(): HttpHeaders {
@@ -329,53 +335,30 @@ export class DashboardReports implements OnInit, OnDestroy {
     const range = this.getPresetRange(preset.value);
     this.dateRangeValue = range;
     this.tempDateRange = [...range];
-    this.dateRangeLabel = preset.label;
+    this.updateDateRangeLabel();
     this.datePopover?.hide();
     this.generateReport();
   }
 
   getPresetRange(preset: string): Date[] {
-    const end = new Date();
-    const start = new Date();
-
-    switch (preset) {
-      case 'today':
-        start.setHours(0, 0, 0, 0);
-        break;
-      case 'yesterday':
-        start.setDate(start.getDate() - 1);
-        start.setHours(0, 0, 0, 0);
-        end.setDate(end.getDate() - 1);
-        end.setHours(23, 59, 59, 999);
-        break;
-      case 'last7':
-        start.setDate(start.getDate() - 7);
-        break;
-      case 'last30':
-        start.setDate(start.getDate() - 30);
-        break;
-      case 'thisMonth':
-        start.setDate(1);
-        start.setHours(0, 0, 0, 0);
-        break;
-      case 'lastMonth':
-        start.setMonth(start.getMonth() - 1);
-        start.setDate(1);
-        start.setHours(0, 0, 0, 0);
-        end.setDate(0);
-        end.setHours(23, 59, 59, 999);
-        break;
-    }
-
-    return [start, end];
+    return dashboardPresetRange(preset);
   }
 
   applyCustomDateRange() {
-    this.dateRangeValue = [...this.tempDateRange];
-    this.dateRangeLabel = `${this.formatDate(this.dateRangeValue[0])} - ${this.formatDate(this.dateRangeValue[1])}`;
+    if (this.tempDateRange.length === 2 && this.tempDateRange[0] && this.tempDateRange[1]) {
+      this.dateRangeValue = normalizeCustomRange(this.tempDateRange[0], this.tempDateRange[1]);
+      this.tempDateRange = [...this.dateRangeValue];
+    }
     this.activePreset = 'Custom Range';
+    this.updateDateRangeLabel();
     this.datePopover?.hide();
     this.generateReport();
+  }
+
+  private updateDateRangeLabel(): void {
+    if (this.dateRangeValue.length === 2 && this.dateRangeValue[0] && this.dateRangeValue[1]) {
+      this.dateRangeLabel = formatDateRangeLabel(this.dateRangeValue[0], this.dateRangeValue[1]);
+    }
   }
 
   formatDate(date: Date): string {
@@ -446,8 +429,11 @@ export class DashboardReports implements OnInit, OnDestroy {
   private safeDateRange(): DateRange {
     const ok = (d: any) => d instanceof Date && !isNaN(d.getTime());
     let [start, end] = this.dateRangeValue || [];
-    if (!ok(end)) end = new Date();
-    if (!ok(start)) start = new Date(end.getTime() - 30 * 86400000);
+    if (!ok(start) || !ok(end)) {
+      [start, end] = lastNCalendarDays(30);
+    } else {
+      [start, end] = normalizeCustomRange(start, end);
+    }
     this.dateRangeValue = [start, end];
     return { startDate: start, endDate: end };
   }
@@ -631,9 +617,9 @@ export class DashboardReports implements OnInit, OnDestroy {
     const pv = +(data?.totalPageViews || 0), uv = +(data?.uniqueVisitors || 0);
     const t = trends?.uniqueVisitors;
     this.summary = pv || uv
-      ? `${uv.toLocaleString()} visitors viewed ${pv.toLocaleString()} pages in ${this.dateRangeLabel.toLowerCase()}` +
+      ? `${uv.toLocaleString()} visitors viewed ${pv.toLocaleString()} pages from ${this.dateRangeLabel}` +
         (typeof t === 'number' && isFinite(t) && t !== 0 ? ` — visitors ${t > 0 ? 'up' : 'down'} ${Math.abs(t).toFixed(0)}% vs the previous period.` : '.')
-      : `No visits recorded in ${this.dateRangeLabel.toLowerCase()} yet.`;
+      : `No visits recorded from ${this.dateRangeLabel} yet.`;
     this.reportMetrics = [
       {
         key: 'pageViews',
@@ -844,7 +830,7 @@ export class DashboardReports implements OnInit, OnDestroy {
       return;
     }
 
-    const csvContent = this.convertToCSV(data);
+    const csvContent = `${rangeExportLines(this.dateRangeValue[0], this.dateRangeValue[1], viewerTimeZone()).join('\n')}\n\n${this.convertToCSV(data)}`;
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -946,11 +932,13 @@ export class DashboardReports implements OnInit, OnDestroy {
   loadSavedReport(report: SavedReport) {
     this.selectedTemplate.set(report.template);
     // Fix: JSON.parse gives strings, not Date objects
-    this.dateRangeValue = [
+    this.dateRangeValue = normalizeCustomRange(
       new Date(report.dateRange.startDate),
       new Date(report.dateRange.endDate)
-    ];
+    );
     this.tempDateRange = [...this.dateRangeValue];
+    this.activePreset = 'Custom Range';
+    this.updateDateRangeLabel();
     this.generateReport();
     this.activeView.set('templates');
   }
