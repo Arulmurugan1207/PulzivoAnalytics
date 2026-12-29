@@ -28,7 +28,7 @@ const { loadExclusionRules, exclusionMatch } = require('./owner-exclusion');
 const { CRAWLER_UA_PATTERN } = require('./bots');
 const { registerGoalRoutes } = require('./goals');
 const { loadImprovements } = require('./improve');
-const { maskEvent, maskResponse, maskAddress, safeLogValue, mergeTopPageRows, mergeCountRows, isGenericSecretSegment } = require('./mask-secrets');
+const { maskEvent, maskResponse, maskAddress, safeLogValue, mergeTopPageRows, mergeCountRows } = require('./mask-secrets');
 const { requireDashboardLogin } = require('./dashboard-auth');
 
 const RAW_EVENT_ROUTES = new Set([
@@ -746,9 +746,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
     const query = { ...(req.query || {}) };
     const search = String(query.search || '').trim();
     const pages = String(query.pages || '').split(',').map((value) => value.trim()).filter(Boolean);
-    const secretSearch = Boolean(search) && (
-      isGenericSecretSegment(search) || maskAddress(search) !== search
-    );
+    const secretSearch = Boolean(search) && maskAddress(search) !== search;
     const secretPage = pages.some((value) => !value.includes('[redacted]') && maskAddress(value) !== value);
     if (secretSearch || secretPage) {
       return res.json({

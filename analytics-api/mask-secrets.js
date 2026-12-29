@@ -46,13 +46,17 @@ const SECRET_PREFIXES = [
   'magic-link',
   'magic_link',
   'magiclink',
-  'invite',
-  'invitation',
-  'invites',
   'accept-invite',
   'accept_invite',
   'accept-invitation',
   'accept_invitation',
+];
+
+/** Invite folders mask only a following one-time code, not a slug or navigation id. */
+const INVITE_PREFIXES = [
+  'invite',
+  'invitation',
+  'invites',
 ];
 
 const SECRET_QUERY_KEYS = new Set([
@@ -118,9 +122,14 @@ function escapeRegex(value) {
 }
 
 const PREFIX_ALT = SECRET_PREFIXES.map(escapeRegex).join('|');
+const INVITE_ALT = INVITE_PREFIXES.map(escapeRegex).join('|');
 /** Known secret folders, then the following path segment. */
 const SECRET_PATH_RE = new RegExp(
   `((?:^|[/?#]|%2F|%2f)(?:${PREFIX_ALT}))(/|%2F|%2f)([^/?#&]+)`,
+  'gi',
+);
+const INVITE_PATH_RE = new RegExp(
+  `((?:^|[/?#]|%2F|%2f)(?:${INVITE_ALT}))(/|%2F|%2f)([^/?#&]+)`,
   'gi',
 );
 
@@ -132,32 +141,40 @@ function decodeOnce(value) {
   }
 }
 
-function looksLikeOrdinaryId(segment) {
-  if (!segment) return true;
-  if (segment === REDACTED) return true;
-  if (/^\d+$/.test(segment)) return true;
-  if (UUID_RE.test(segment)) return true;
-  if (SLUG_RE.test(segment) && !/\d{8,}/.test(segment)) return true;
-  if (/^[a-z0-9]{1,16}$/i.test(segment) && !/[A-Z]/.test(segment)) return true;
+function looksLikeNavigationId(segment) {
+  const value = decodeOnce(String(segment || ''));
+  if (!value || value === REDACTED) return true;
+  if (/^\d+$/.test(value)) return true;
+  if (UUID_RE.test(value)) return true;
+  if (/^[0-9a-f]{24}$/i.test(value)) return true;
+  if (SLUG_RE.test(value)) return true;
+  if (/^[a-z0-9]+$/i.test(value) && !/[A-Z]/.test(value)) return true;
   return false;
 }
 
-function isJwtLike(segment) {
+function looksLikeInviteCode(segment) {
+  const value = decodeOnce(String(segment || ''));
+  if (!value || looksLikeNavigationId(value) || isRealJwt(value)) return false;
+  if (value.length < 8) return false;
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) return false;
+  const hasUpper = /[A-Z]/.test(value);
+  const hasDigit = /\d/.test(value);
+  // One-time invite codes are mixed-case tokens. Slugs, numeric ids, hex ids, and UUIDs stay.
+  return hasUpper && hasDigit;
+}
+
+function isRealJwt(segment) {
   const parts = String(segment || '').split('.');
   if (parts.length !== 3) return false;
   if (!parts.every((part) => part.length >= 8 && /^[A-Za-z0-9_-]+$/.test(part))) return false;
-  return parts[0].startsWith('eyJ') || segment.length >= 40;
-}
-
-function isGenericSecretSegment(segment) {
-  if (!segment || looksLikeOrdinaryId(segment)) return false;
-  if (isJwtLike(segment)) return true;
-  if (segment.length < 20) return false;
-  if (!/^[A-Za-z0-9_-]+$/.test(segment)) return false;
-  const hasLetter = /[A-Za-z]/.test(segment);
-  const hasDigit = /\d/.test(segment);
-  // Token-like: letters and digits together. Letter-only or digit-only ids stay readable.
-  return hasLetter && hasDigit;
+  if (!parts[0].startsWith('eyJ')) return false;
+  try {
+    const padded = parts[0].replace(/-/g, '+').replace(/_/g, '/');
+    const header = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'));
+    return Boolean(header && typeof header === 'object' && typeof header.alg === 'string' && header.alg);
+  } catch {
+    return false;
+  }
 }
 
 function maskQuery(search) {
@@ -177,10 +194,19 @@ function maskQuery(search) {
   return (search.startsWith('?') ? '?' : '') + parts.join('&');
 }
 
-function maskGenericSegments(value) {
+function maskInviteSegments(value) {
+  return String(value).replace(INVITE_PATH_RE, (all, prefix, sep, segment) => {
+    if (looksLikeInviteCode(segment) || looksLikeInviteCode(decodeOnce(segment))) {
+      return `${prefix}${sep}${REDACTED}`;
+    }
+    return all;
+  });
+}
+
+function maskJwtSegments(value) {
   return String(value).replace(/(^|[/?#]|%2F|%2f)([^/?#&]+)/g, (all, sep, segment) => {
     const decoded = decodeOnce(segment);
-    if (isGenericSecretSegment(decoded) || isGenericSecretSegment(segment)) {
+    if (isRealJwt(decoded) || isRealJwt(segment)) {
       return `${sep}${REDACTED}`;
     }
     return all;
@@ -189,12 +215,14 @@ function maskGenericSegments(value) {
 
 function maskPlain(value) {
   let out = String(value).replace(SECRET_PATH_RE, `$1$2${REDACTED}`);
+  out = maskInviteSegments(out);
   const hashIndex = out.search(/#/);
   if (hashIndex >= 0) {
     const before = out.slice(0, hashIndex);
     let hash = out.slice(hashIndex);
     hash = hash.replace(SECRET_PATH_RE, `$1$2${REDACTED}`);
-    hash = maskGenericSegments(hash);
+    hash = maskInviteSegments(hash);
+    hash = maskJwtSegments(hash);
     out = before + hash;
   }
   const qIndex = out.indexOf('?');
@@ -204,9 +232,9 @@ function maskPlain(value) {
     const hashAt = rest.indexOf('#');
     const query = hashAt >= 0 ? rest.slice(0, hashAt) : rest;
     const hash = hashAt >= 0 ? rest.slice(hashAt) : '';
-    out = maskGenericSegments(path) + maskQuery(query) + hash;
+    out = maskJwtSegments(path) + maskQuery(query) + hash;
   } else {
-    out = maskGenericSegments(out);
+    out = maskJwtSegments(out);
   }
   return out;
 }
@@ -317,11 +345,11 @@ function safeLogValue(value) {
 module.exports = {
   REDACTED,
   SECRET_PREFIXES,
+  INVITE_PREFIXES,
   maskAddress,
   maskDeep,
   maskEvent,
   maskResponse,
-  isGenericSecretSegment,
   isPlainObject,
   mergeCountRows,
   mergeTopPageRows,

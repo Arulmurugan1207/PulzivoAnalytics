@@ -104,8 +104,8 @@ test('real Mongo masks old secret paths and keeps ObjectId event ids', async () 
       `${url}/analytics/event-history?apiKey=${KEY}&search=${encodeURIComponent(TOKEN_A)}`,
       { headers: auth },
     )).json();
-    assert.equal(search.total, 0);
     assert.equal(JSON.stringify(search).includes(TOKEN_A), false);
+    assert.ok(search.events.every((event) => !String(event.page || '').includes(TOKEN_A)));
 
     const filtered = await (await fetch(
       `${url}/analytics/event-history?apiKey=${KEY}&pages=${encodeURIComponent(`/reset-password/${REDACTED}`)}&limit=1&page=1`,
@@ -217,6 +217,86 @@ test('page-stats counts secret paths with countDocuments and never loads rows', 
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+const ORDINARY_IDS = [
+  '66f1a2b3c4d5e6f708192a3b',
+  '550e8400-e29b-41d4-a716-446655440000',
+  'AbCdEf1234567890XyZq',
+  '123456789012',
+  'spring-open-championship-finals-2026',
+];
+
+test('real Mongo keeps ordinary ids on ingest, lists, filters, search, and page-stats', async () => {
+  const pages = ORDINARY_IDS.map((id) => `/tournaments/${id}/brackets`);
+  const auth = await resetEvents(pages.map((page, index) => oldEvent(page, {
+    user_id: `u${index + 1}`,
+    session_id: `sess-${index + 1}`,
+  })));
+  await db.collection('api_keys').updateOne(
+    { apiKey: KEY },
+    { $set: { allowedDomains: ['https://tabletennistube.com', 'https://www.tabletennistube.com'] } },
+  );
+
+  await withServer(async (url) => {
+    const ingestPages = ORDINARY_IDS.map((id) => `/players/${id}`);
+    const ingest = await fetch(`${url}/analytics/log?apiKey=${KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(ingestPages.map((page) => ({ event_name: 'page_view', page, data: { page } }))),
+    });
+    assert.equal(ingest.status, 200);
+    const stored = await db.collection('events').find({ page: { $in: ingestPages } }).toArray();
+    assert.equal(stored.length, ingestPages.length);
+    assert.deepEqual(stored.map((row) => row.page).sort(), [...ingestPages].sort());
+
+    const top = await (await fetch(`${url}/analytics/top-pages?apiKey=${KEY}&limit=20`)).json();
+    for (const page of [...pages, ...ingestPages]) {
+      assert.ok(top.pages.some((row) => row.path === page), page);
+    }
+
+    for (const id of ORDINARY_IDS) {
+      const page = `/tournaments/${id}/brackets`;
+      const filtered = await (await fetch(
+        `${url}/analytics/event-history?apiKey=${KEY}&pages=${encodeURIComponent(page)}`,
+        { headers: auth },
+      )).json();
+      assert.equal(filtered.total, 1, page);
+      assert.equal(filtered.events[0].page, page);
+
+      const search = await (await fetch(
+        `${url}/analytics/event-history?apiKey=${KEY}&search=${encodeURIComponent(id)}`,
+        { headers: auth },
+      )).json();
+      assert.ok(search.total >= 1, id);
+      assert.ok(search.events.some((event) => String(event.page).includes(id)), id);
+
+      const stats = await (await fetch(
+        `${url}/analytics/page-stats?apiKey=${KEY}&path=${encodeURIComponent(page)}`,
+      )).json();
+      assert.equal(stats.path, page);
+      assert.equal(stats.totalPageViews, 1);
+    }
+
+    const missing = await fetch(`${url}/analytics/page-stats?path=${encodeURIComponent(pages[0])}`);
+    assert.equal(missing.status, 400);
+
+    const fromOrigin = await fetch(
+      `${url}/analytics/page-stats?path=${encodeURIComponent(pages[0])}`,
+      { headers: { Origin: 'https://tabletennistube.com' } },
+    );
+    assert.equal(fromOrigin.status, 200);
+    const originBody = await fromOrigin.json();
+    assert.equal(originBody.path, pages[0]);
+    assert.equal(originBody.totalPageViews, 1);
+
+    const fromWww = await fetch(
+      `${url}/analytics/page-stats?path=${encodeURIComponent(pages[0])}`,
+      { headers: { Origin: 'https://www.tabletennistube.com' } },
+    );
+    assert.equal(fromWww.status, 200);
+    assert.equal((await fromWww.json()).totalPageViews, 1);
+  });
 });
 
 test('real Mongo insights, page-stats, ingest, and realtime stay masked', async () => {

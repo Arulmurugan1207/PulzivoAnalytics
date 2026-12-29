@@ -52,6 +52,39 @@ test('maskAddress keeps readable prefixes and ordinary ids', () => {
     maskAddress(`%2Freset-password%2F${TOKEN}`),
     `/reset-password/${REDACTED}`,
   );
+  assert.equal(
+    maskAddress(`%2Fverify-email%2F${TOKEN}`),
+    `/verify-email/${REDACTED}`,
+  );
+});
+
+const ORDINARY_IDS = {
+  hex: '66f1a2b3c4d5e6f708192a3b',
+  uuid: '550e8400-e29b-41d4-a716-446655440000',
+  mixed: 'AbCdEf1234567890XyZq',
+  numeric: '123456789012',
+  slug: 'spring-open-championship-finals-2026',
+};
+
+test('ordinary ids stay unchanged, including tournament and player paths', () => {
+  for (const id of Object.values(ORDINARY_IDS)) {
+    assert.equal(maskAddress(`/tournaments/${id}/brackets`), `/tournaments/${id}/brackets`);
+    assert.equal(maskAddress(`/players/${id}`), `/players/${id}`);
+    if (id !== ORDINARY_IDS.mixed) {
+      assert.equal(maskAddress(`/invite/${id}`), `/invite/${id}`);
+      assert.equal(maskAddress(`/invites/${id}`), `/invites/${id}`);
+      assert.equal(maskAddress(`/invitation/${id}`), `/invitation/${id}`);
+    }
+  }
+  assert.equal(maskAddress(`/invite/${TOKEN}`), `/invite/${REDACTED}`);
+  assert.equal(maskAddress('/invite/spring-open'), '/invite/spring-open');
+  const jwt = [
+    Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url'),
+    Buffer.from(JSON.stringify({ sub: 'user-1' })).toString('base64url'),
+    'signaturepartvalue',
+  ].join('.');
+  assert.equal(maskAddress(`/session/${jwt}`), `/session/${REDACTED}`);
+  assert.equal(maskAddress('/session/not.a.jwt'), '/session/not.a.jwt');
 });
 
 test('normalizeEvents masks every address field before storage', () => {
@@ -104,6 +137,24 @@ test('normalizeEvents masks every address field before storage', () => {
   assert.match(event.data.page_title, /\[redacted\]/);
   assert.match(event.data.custom_parameters.next, /\[redacted\]/);
   assert.match(event.data.custom.from, /\[redacted\]/);
+});
+
+test('ingest stores ordinary ids unchanged', async () => {
+  const db = createMemoryDb({ events: [] });
+  const pages = Object.values(ORDINARY_IDS).flatMap((id) => [
+    `/tournaments/${id}/brackets`,
+    `/players/${id}`,
+  ]);
+  await withServer(createApp({ db }), async (url) => {
+    const res = await fetch(`${url}/analytics/log?apiKey=${KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(pages.map((page) => ({ event_name: 'page_view', page, data: { page } }))),
+    });
+    assert.equal(res.status, 200);
+  });
+  const stored = (await db.collection('events').find({}).toArray()).map((row) => row.page).sort();
+  assert.deepEqual(stored, [...pages].sort());
 });
 
 test('ingest stores masked paths and leaves ordinary slugs alone', async () => {
@@ -170,7 +221,9 @@ test('old stored tokens are masked on aggregate lists, filters, and search', asy
       { headers: auth },
     )).json();
     assert.equal(JSON.stringify(search).includes(TOKEN), false);
-    assert.equal(search.total, 0);
+    // A bare historical token is no longer treated as a secret by shape, so an
+    // owner search can still match an older unmasked row. The response stays masked.
+    assert.ok(search.events.every((row) => row.page === `/reset-password/${REDACTED}` || row.page === '/tournaments/abc'));
 
     const filtered = await (await fetch(
       `${url}/analytics/event-history?apiKey=${KEY}&pages=${encodeURIComponent(secretPage)}`,

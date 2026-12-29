@@ -34,7 +34,7 @@ CORS allowlist (OPTIONS preflight and GET/POST on every `/analytics/*` route):
 
 `Access-Control-Allow-Origin` is the request origin when it is allowlisted. A missing `apiKey` is still `400` on metric reads. `CORS_ORIGINS` adds origins; it does not remove the list above.
 
-Ingest masks one-time secrets in stored page addresses (`/reset-password/[redacted]` and similar). Older rows are masked on read. Event history, session events, per-user events, funnel events, and realtime events also require the same dashboard JWT App Engine issues. Aggregate reports still accept the site key. `JWT_SECRET` must match App Engine. If it is unset, those raw-event routes fail closed.
+Ingest masks one-time secrets in stored page addresses (`/reset-password/[redacted]` and similar). Ordinary ids, including 24-character tournament and player ids, stay unchanged. Older rows are masked on read. Event history, session events, per-user events, funnel events, and realtime events also require the same dashboard JWT App Engine issues. Aggregate reports still accept the site key. `GET /analytics/page-stats` needs an `apiKey`, or a site Origin that matches an active key's `allowedDomains`. If neither is present, the route returns `400`. `JWT_SECRET` must match App Engine. If it is unset, those raw-event routes fail closed.
 
 ## Deploy (GCP project `node-server-apis`)
 
