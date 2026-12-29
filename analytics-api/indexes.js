@@ -9,6 +9,31 @@
  * createIndex is idempotent and does not rewrite event documents.
  */
 
+/**
+ * Unique per-site event id. Partial so older rows without event_id stay valid.
+ * Do not create this from process startup. The owner creates it in production
+ * after the API that writes event_id is live:
+ *
+ *   db.events.createIndex(
+ *     { apiKey: 1, event_id: 1 },
+ *     {
+ *       name: 'events_apiKey_event_id',
+ *       unique: true,
+ *       partialFilterExpression: { event_id: { $type: 'string' } },
+ *     },
+ *   )
+ *
+ * Cost: event_id is a short string (tracker sends 16 hex chars). BSON storage
+ * is about 30 bytes per new event. The partial unique index is about 40–60
+ * bytes per indexed event. Rows without event_id are not indexed.
+ */
+const EVENT_ID_INDEX = {
+  key: { apiKey: 1, event_id: 1 },
+  name: 'events_apiKey_event_id',
+  unique: true,
+  partialFilterExpression: { event_id: { $type: 'string' } },
+};
+
 const EVENT_INDEXES = [
   { key: { apiKey: 1, timestamp: 1 }, name: 'events_apiKey_timestamp' },
   { key: { apiKey: 1, event_name: 1, timestamp: 1 }, name: 'events_apiKey_event_timestamp' },
@@ -43,4 +68,4 @@ async function ensureEventIndexes(db) {
   return created;
 }
 
-module.exports = { EVENT_INDEXES, ensureEventIndexes };
+module.exports = { EVENT_INDEXES, EVENT_ID_INDEX, ensureEventIndexes };

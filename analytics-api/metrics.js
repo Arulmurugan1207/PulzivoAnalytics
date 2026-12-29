@@ -273,6 +273,7 @@ const {
   topPagesPipeline,
   shapeTopPages,
   countRowsPipeline,
+  geographicPipeline,
   shapeGeographic,
   shapeNamedCounts,
   countryExpr,
@@ -541,10 +542,8 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
   }));
 
   app.get('/analytics/geographic', guarded(async (req, res, apiKey, col) => {
-    const rows = await aggregate(col, countRowsPipeline(
+    const rows = await aggregate(col, geographicPipeline(
       composeMatch(apiKey, req, { event_name: { $in: PAGE_VIEW_EVENTS } }),
-      countryExpr(),
-      'visitors',
     ));
     return res.json(shapeGeographic(rows));
   }));
@@ -916,4 +915,5 @@ module.exports = {
   computeCoreMetrics,
   pageViewsTrend,
   groupSessions,
+  reportScope,
 };

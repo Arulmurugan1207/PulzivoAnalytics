@@ -6,7 +6,7 @@
  * Distinct from Cloud Run service `analytics` (Pulzivo marketing SPA).
  * Matches App Engine analytics-dot-node-server-apis /analytics/log behavior:
  *   OPTIONS -> 204 + CORS
- *   POST    -> 200 {"status":"ok"}
+ *   POST    -> 200 {"status":"ok"} after save; 503 when the save must be retried
  *   GET     -> 404
  */
 
@@ -15,11 +15,12 @@ const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { MongoClient } = require('mongodb');
-const { buildDateFilter, toDate, mergeUtmAttribution, withDerivedCountry } = require('./query');
-const { registerMetricRoutes } = require('./metrics');
+const { buildDateFilter, toDate, mergeUtmAttribution, withDerivedCountry, sanitizeIngestUrls, readEventId } = require('./query');
+const { registerMetricRoutes, reportScope } = require('./metrics');
 const { isCrawlerUserAgent, createRateGuard } = require('./bots');
-const { loadExclusionRules, isExcludedEvent } = require('./owner-exclusion');
+const { loadExclusionRules, isExcludedEvent, exclusionMatch } = require('./owner-exclusion');
 const { ensureEventIndexes } = require('./indexes');
+const { persistEvents } = require('./ingest');
 
 const DEFAULT_ORIGINS = [
   'https://tabletennistube.com',
@@ -292,9 +293,11 @@ function createApp(options = {}) {
       if (!apiKey) {
         return res.status(400).json({ error: 'apiKey query param required' });
       }
+      const rules = await loadExclusionRules(db, apiKey, { keysCollection: apiKeysCollectionName() });
+      const events = reportScope(db.collection(eventsCollectionName()), exclusionMatch(rules));
       const [totalPageViews, scriptCopied] = await Promise.all([
-        db.collection(eventsCollectionName()).countDocuments({ apiKey, event_name: 'page_view' }),
-        db.collection(eventsCollectionName()).countDocuments({ apiKey, event_name: 'script_copied' }),
+        events.countDocuments({ apiKey, event_name: 'page_view' }),
+        events.countDocuments({ apiKey, event_name: 'script_copied' }),
       ]);
       res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=60');
       return res.json({ totalPageViews, scriptCopied });
@@ -354,7 +357,10 @@ function createApp(options = {}) {
 
       const dateFilter = buildDateFilter(req);
       const apiKeyFilter = apiKey ? { apiKey } : {};
-      const events = db.collection(eventsCollectionName());
+      const rules = apiKey
+        ? await loadExclusionRules(db, apiKey, { keysCollection: apiKeysCollectionName() })
+        : { emails: new Set(), userIds: new Set() };
+      const events = reportScope(db.collection(eventsCollectionName()), exclusionMatch(rules));
       const [totalPageViews, totalShares] = await Promise.all([
         events.countDocuments({ ...apiKeyFilter, event_name: 'page_view', ...pageFilter, ...dateFilter }),
         events.countDocuments({ ...apiKeyFilter, event_name: 'article_share', ...pageFilter, ...dateFilter }),
@@ -390,19 +396,23 @@ function createApp(options = {}) {
     const { kept: botFree, dropped: flooded } = rateGuard(uaFree);
     if (flooded) console.log(`[analytics-api] dropped ${flooded} event(s) over the per-visitor rate limit`);
     const events = await dropExcludedEvents(db, botFree);
-    if (db && events.length) {
-      try {
-        const now = new Date();
-        const docs = events.map(withDerivedCountry).map((event) => ({
-          ...event,
-          receivedAt: now,
-          createdAt: event.createdAt ? new Date(event.createdAt) : now,
-        }));
-        await db.collection(eventsCollectionName()).insertMany(docs, { ordered: false });
-      } catch (err) {
-        // Ingest stays 200 like AE analytics — do not fail the tracker on a write error.
-        console.error('[analytics-api] event insert failed', err);
-      }
+    if (!events.length) {
+      return res.status(200).json({ status: 'ok' });
+    }
+    if (!db) {
+      return res.status(503).json({ status: 'error', retry: true, error: 'event store unavailable' });
+    }
+    try {
+      const now = new Date();
+      const docs = events.map(withDerivedCountry).map((event) => ({
+        ...event,
+        receivedAt: now,
+        createdAt: event.createdAt ? new Date(event.createdAt) : now,
+      }));
+      await persistEvents(db, docs);
+    } catch (err) {
+      console.error('[analytics-api] event insert failed', err);
+      return res.status(503).json({ status: 'error', retry: true, error: 'event save failed' });
     }
     return res.status(200).json({ status: 'ok' });
   };
@@ -485,7 +495,8 @@ function normalizeEvents(req) {
         utm_term: event.utm_term,
       });
       if (Object.prototype.hasOwnProperty.call(data, 'text')) data.text = safeClickText(data.text);
-      return {
+      const eventId = readEventId(event);
+      const normalized = {
         event_name: event.event_name || event.eventType || event.name || 'unknown',
         user_id: event.user_id || event.userId || null,
         user_email: event.user_email || event.userEmail || null,
@@ -496,6 +507,8 @@ function normalizeEvents(req) {
         session_id: event.session_id || data.session_id || null,
         timestamp: toDate(event.timestamp || data.timestamp) || new Date(),
       };
+      if (eventId) normalized.event_id = eventId;
+      return sanitizeIngestUrls(normalized);
     });
 }
 
@@ -533,7 +546,7 @@ function dropCrawlerEvents(events, requestUserAgent) {
 async function connectMongo() {
   const uri = mongoUri();
   if (!uri) {
-    console.warn('[analytics-api] No MONGODB_URI/MONGO_URI — ingest will ACK without persist');
+    console.warn('[analytics-api] No MONGODB_URI/MONGO_URI — ingest will return a retryable error');
     return { client: null, db: null };
   }
   const client = new MongoClient(uri, { maxPoolSize: 10, serverSelectionTimeoutMS: 8000 });
@@ -551,7 +564,7 @@ async function start() {
   try {
     ({ client, db } = await connectMongo());
   } catch (err) {
-    console.error('[analytics-api] Mongo connect failed; serving ingest without persist', err);
+    console.error('[analytics-api] Mongo connect failed; ingest will return a retryable error', err);
   }
   const app = createApp({ db });
   if (db) {
@@ -592,4 +605,5 @@ module.exports = {
   dropExcludedEvents,
   buildDateFilter,
   toDate,
+  persistEvents,
 };

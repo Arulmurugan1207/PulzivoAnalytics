@@ -8,7 +8,7 @@
 
 const PAGE_VIEW_EVENTS = ['page_view', 'page_views'];
 const CLICK_EVENTS = ['click', 'auto_click'];
-const CONVERSION_EVENTS = ['form_submit', 'signup_completed', 'goal', 'revenue'];
+const CONVERSION_EVENTS = ['form_submit', 'signup_completed', 'signup_complete', 'goal', 'revenue'];
 const SYSTEM_EVENTS = new Set([
   'page_view',
   'page_views',
@@ -442,6 +442,121 @@ function attributionHasSignal(attr) {
 }
 
 /** Copy extracted UTMs onto data.attribution without overwriting fields already set. */
+const INGEST_URL_FIELDS = [
+  'page',
+  'route',
+  'location',
+  'previousUrl',
+  'previous_url',
+  'document_url',
+  'documentUrl',
+  'url',
+  'href',
+  'referrer',
+  'referrer_url',
+  'landing_page',
+];
+
+const SITE_SEARCH_PARAMS = ['q', 's', 'query', 'search'];
+
+/**
+ * Drop query strings and fragments from a stored URL or path.
+ * Hash-router paths (#/route or #!/route) stay, without their own query.
+ */
+function stripQueryFromUrl(value) {
+  if (typeof value !== 'string' || !value) return value;
+  const hashRoute = (hash) => {
+    if (!hash || !/^#!?\//.test(hash)) return '';
+    return hash.split('?')[0];
+  };
+  try {
+    if (/^https?:\/\//i.test(value)) {
+      const parsed = new URL(value);
+      return parsed.origin + parsed.pathname + hashRoute(parsed.hash);
+    }
+  } catch {
+    // Fall through to path handling.
+  }
+  const hashIdx = value.indexOf('#');
+  const before = hashIdx >= 0 ? value.slice(0, hashIdx) : value;
+  const hash = hashIdx >= 0 ? value.slice(hashIdx) : '';
+  return before.split('?')[0] + hashRoute(hash);
+}
+
+function queryFromUrl(value) {
+  if (typeof value !== 'string' || !value.includes('?')) return '';
+  const q = value.indexOf('?');
+  let query = value.slice(q + 1);
+  const hash = query.indexOf('#');
+  if (hash !== -1) query = query.slice(0, hash);
+  return query;
+}
+
+function siteSearchFromUrl(value) {
+  const query = queryFromUrl(value);
+  if (!query) return null;
+  let params;
+  try {
+    params = new URLSearchParams(query);
+  } catch {
+    return null;
+  }
+  for (const key of SITE_SEARCH_PARAMS) {
+    const term = params.get(key);
+    if (term && String(term).trim()) {
+      return { term: String(term).trim().slice(0, 100), search_param: key };
+    }
+  }
+  return null;
+}
+
+function stripFields(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;
+  for (const key of INGEST_URL_FIELDS) {
+    if (typeof obj[key] === 'string') obj[key] = stripQueryFromUrl(obj[key]);
+  }
+  return obj;
+}
+
+/**
+ * After campaign fields are copied onto data.attribution, drop query strings
+ * from page, route, location, previous URL, document URL, referrer, and related
+ * URL fields. utm_* values stay on the event. Site-search terms stay on
+ * site_search events.
+ */
+function sanitizeIngestUrls(event) {
+  if (!event || typeof event !== 'object') return event;
+  const data = event.data && typeof event.data === 'object' && !Array.isArray(event.data)
+    ? event.data
+    : {};
+  if (event.event_name === 'site_search' && !String(data.term || '').trim()) {
+    const found = siteSearchFromUrl(data.page) || siteSearchFromUrl(event.page)
+      || siteSearchFromUrl(data.url) || siteSearchFromUrl(data.href);
+    if (found) {
+      data.term = found.term;
+      if (!data.search_param) data.search_param = found.search_param;
+      if (!data.label) data.label = found.term;
+    }
+  }
+  stripFields(data);
+  if (data.attribution && typeof data.attribution === 'object' && !Array.isArray(data.attribution)) {
+    stripFields(data.attribution);
+  }
+  if (typeof event.page === 'string') event.page = stripQueryFromUrl(event.page);
+  event.data = data;
+  return event;
+}
+
+function readEventId(event) {
+  if (!event || typeof event !== 'object') return null;
+  const data = event.data && typeof event.data === 'object' ? event.data : {};
+  const raw = event.event_id || event.eventId || data.event_id || data.eventId;
+  if (typeof raw !== 'string') return null;
+  const id = raw.trim();
+  if (!id || id.length > 64) return null;
+  return id;
+}
+
 function mergeUtmAttribution(data = {}, doc = {}) {
   const base = data && typeof data === 'object' && !Array.isArray(data) ? { ...data } : {};
   const utm = extractUtm(base, doc);
@@ -608,6 +723,9 @@ module.exports = {
   extractUtm,
   attributionHasSignal,
   mergeUtmAttribution,
+  stripQueryFromUrl,
+  sanitizeIngestUrls,
+  readEventId,
   classifySource,
   referrerIdentity,
   hostnameOf,

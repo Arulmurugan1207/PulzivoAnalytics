@@ -159,7 +159,8 @@ test('OPTIONS /analytics/log does not reflect unknown origins', async () => {
 });
 
 test('POST /analytics/log returns {"status":"ok"} for SDK array payload', async () => {
-  await withServer(createApp(), async (url) => {
+  const db = createMemoryDb({ events: [] });
+  await withServer(createApp({ db }), async (url) => {
     const res = await fetch(`${url}/analytics/log`, {
       method: 'POST',
       headers: {
@@ -180,7 +181,8 @@ test('POST /analytics/log returns {"status":"ok"} for SDK array payload', async 
 });
 
 test('POST /analytics/log accepts {apiKey,events} envelope', async () => {
-  await withServer(createApp(), async (url) => {
+  const db = createMemoryDb({ events: [] });
+  await withServer(createApp({ db }), async (url) => {
     const res = await fetch(`${url}/analytics/log`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: 'https://www.tabletennistube.com' },
@@ -262,8 +264,10 @@ test('POST persists events when Mongo db is injected', async () => {
   const inserted = [];
   const fakeDb = {
     collection(name) {
+      if (name === 'api_keys') return { async findOne() { return null; } };
       assert.equal(name, 'events');
       return {
+        find() { return { async toArray() { return []; } }; },
         async insertMany(docs) {
           inserted.push(...docs);
           return { insertedCount: docs.length };
@@ -365,7 +369,8 @@ test('GET /analytics/page-stats returns counts and prefix for tournament roots',
     assert.equal(body.count, 7);
     assert.equal(body.match, 'prefix');
     assert.equal(body.path, '/tournaments/abc');
-    assert.ok(filters[0]['data.page'].$regex);
+    const pageClause = JSON.stringify(filters[0]);
+    assert.match(pageClause, /\$regex/);
   });
 });
 
@@ -520,7 +525,9 @@ test('GET /analytics/events-breakdown and geographic use stored events only', as
     assert.equal(breakdown.topClicks[0].element, 'a.signup');
 
     const geo = await (await fetch(`${url}/analytics/geographic?apiKey=PULZ-PRD-TTT`)).json();
-    assert.ok(geo.geographic.some((row) => row.country === 'United States' && row.visitors >= 2));
+    const us = geo.geographic.find((row) => row.country === 'United States');
+    assert.equal(us.visitors, 1);
+    assert.equal(us.views, 2);
   });
 });
 

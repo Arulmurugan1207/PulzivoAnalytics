@@ -852,21 +852,50 @@ function countRowsPipeline(match, labelExpr, valueName = 'count') {
   ];
 }
 
+function visitorIdExpr() {
+  return {
+    $ifNull: [
+      '$user_id',
+      { $ifNull: [
+        '$data.user_id',
+        { $ifNull: [
+          '$session_id',
+          { $ifNull: ['$data.session_id', { $toString: '$_id' }] },
+        ] },
+      ] },
+    ],
+  };
+}
+
+/** Distinct visitors per country, plus page-view totals. */
+function geographicPipeline(match) {
+  return [
+    { $match: match },
+    { $addFields: { _country: countryExpr(), _vid: visitorIdExpr() } },
+    { $group: { _id: { c: '$_country', v: '$_vid' }, views: { $sum: 1 } } },
+    { $group: { _id: '$_id.c', visitors: { $sum: 1 }, views: { $sum: '$views' } } },
+    { $sort: { visitors: -1, _id: 1 } },
+  ];
+}
+
 function shapeGeographic(rows) {
   // Merge rows whose label is an ISO code (e.g. "MY") into the country name row.
   const merged = new Map();
   for (const row of rows || []) {
     const label = /^[A-Za-z]{2}$/.test(String(row._id || '')) ? (countryNameForIso(row._id) || row._id) : row._id;
-    merged.set(label, (merged.get(label) || 0) + row.visitors);
+    const prev = merged.get(label) || { visitors: 0, views: 0 };
+    prev.visitors += row.visitors || 0;
+    prev.views += row.views != null ? row.views : (row.visitors || 0);
+    merged.set(label, prev);
   }
-  const list = [...merged.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
-  const total = list.reduce((sum, [, v]) => sum + v, 0);
+  const list = [...merged.entries()].sort((a, b) => b[1].visitors - a[1].visitors || String(a[0]).localeCompare(String(b[0])));
+  const total = list.reduce((sum, [, v]) => sum + v.visitors, 0);
   return {
-    geographic: list.map(([country, visitors]) => ({
+    geographic: list.map(([country, row]) => ({
       country,
-      visitors,
-      views: visitors,
-      percentage: percent(visitors, total || 1),
+      visitors: row.visitors,
+      views: row.views,
+      percentage: percent(row.visitors, total || 1),
       countryCode: isoForCountry(country),
       flag: countryFlag(country),
     })),
@@ -2090,6 +2119,7 @@ module.exports = {
   topPagesPipeline,
   shapeTopPages,
   countRowsPipeline,
+  geographicPipeline,
   shapeGeographic,
   shapeNamedCounts,
   countryExpr,
