@@ -108,11 +108,21 @@ test('real Mongo masks old secret paths and keeps ObjectId event ids', async () 
     assert.equal(JSON.stringify(search).includes(TOKEN_A), false);
 
     const filtered = await (await fetch(
-      `${url}/analytics/event-history?apiKey=${KEY}&pages=${encodeURIComponent(`/reset-password/${REDACTED}`)}`,
+      `${url}/analytics/event-history?apiKey=${KEY}&pages=${encodeURIComponent(`/reset-password/${REDACTED}`)}&limit=1&page=1`,
       { headers: auth },
     )).json();
     assert.equal(filtered.total, 2);
+    assert.equal(filtered.events.length, 1);
+    assert.equal(filtered.pages, 2);
     assert.ok(filtered.events.every((event) => event.page === `/reset-password/${REDACTED}`));
+
+    const pageTwo = await (await fetch(
+      `${url}/analytics/event-history?apiKey=${KEY}&pages=${encodeURIComponent(`/reset-password/${REDACTED}`)}&limit=1&page=2`,
+      { headers: auth },
+    )).json();
+    assert.equal(pageTwo.total, 2);
+    assert.equal(pageTwo.events.length, 1);
+    assert.notEqual(pageTwo.events[0].id, filtered.events[0].id);
 
     const rawFilter = await (await fetch(
       `${url}/analytics/event-history?apiKey=${KEY}&pages=${encodeURIComponent(`/reset-password/${TOKEN_A}`)}`,
@@ -128,6 +138,85 @@ test('real Mongo masks old secret paths and keeps ObjectId event ids', async () 
     assert.equal(session.events[0].page, `/reset-password/${REDACTED}`);
     assert.match(session.events[0].id, /^[a-f0-9]{24}$/);
   });
+});
+
+test('event-history page queries stay limited to the requested page size', async () => {
+  const auth = await resetEvents([
+    oldEvent('/a', { session_id: 's1' }),
+    oldEvent('/b', { session_id: 's2' }),
+    oldEvent('/c', { session_id: 's3' }),
+  ]);
+  const limits = [];
+  const wrapped = {
+    collection(name) {
+      const col = db.collection(name);
+      return {
+        find: (...args) => col.find(...args),
+        findOne: (...args) => col.findOne(...args),
+        countDocuments: (...args) => col.countDocuments(...args),
+        insertMany: (...args) => col.insertMany(...args),
+        aggregate(pipeline, options) {
+          for (const stage of pipeline || []) {
+            if (stage && stage.$limit != null) limits.push(stage.$limit);
+          }
+          return col.aggregate(pipeline, options);
+        },
+      };
+    },
+  };
+  const app = createApp({ db: wrapped, reportCacheTtlMs: 0 });
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const url = `http://127.0.0.1:${server.address().port}`;
+    const body = await (await fetch(`${url}/analytics/event-history?apiKey=${KEY}&limit=2&page=1`, { headers: auth })).json();
+    assert.equal(body.total, 3);
+    assert.equal(body.events.length, 2);
+    assert.ok(limits.includes(2), `expected a $limit of 2, saw ${limits.join(',')}`);
+    assert.equal(limits.includes(100000), false);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('page-stats counts secret paths with countDocuments and never loads rows', async () => {
+  await resetEvents([
+    oldEvent(`/reset-password/${TOKEN_A}`),
+    oldEvent(`/reset-password/${TOKEN_B}`, { user_id: 'u2' }),
+    oldEvent('/pricing'),
+  ]);
+  let finds = 0;
+  const wrapped = {
+    collection(name) {
+      const col = db.collection(name);
+      return {
+        find: (...args) => {
+          finds += 1;
+          return col.find(...args);
+        },
+        findOne: (...args) => col.findOne(...args),
+        countDocuments: (...args) => col.countDocuments(...args),
+        insertMany: (...args) => col.insertMany(...args),
+        aggregate: (...args) => col.aggregate(...args),
+      };
+    },
+  };
+  const app = createApp({ db: wrapped, reportCacheTtlMs: 0 });
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const url = `http://127.0.0.1:${server.address().port}`;
+    const stats = await (await fetch(
+      `${url}/analytics/page-stats?apiKey=${KEY}&path=${encodeURIComponent(`/reset-password/${TOKEN_A}`)}`,
+    )).json();
+    assert.equal(stats.totalPageViews, 2);
+    assert.equal(JSON.stringify(stats).includes(TOKEN_A), false);
+    assert.equal(finds, 0);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test('real Mongo insights, page-stats, ingest, and realtime stay masked', async () => {

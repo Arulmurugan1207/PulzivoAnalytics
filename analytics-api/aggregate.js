@@ -1325,7 +1325,14 @@ function historyClientMatch(query) {
   if (categoryNames.length) clauses.push({ event_name: { $in: categoryNames } });
   if (countries.length) clauses.push({ _country: { $in: countries } });
   if (devices.length) clauses.push({ _deviceLower: { $in: devices } });
-  if (pages.length) clauses.push({ _page: { $in: pages } });
+  if (pages.length) {
+    const pageClauses = pages.map((page) => {
+      if (!page.includes('[redacted]')) return { _page: page };
+      const prefix = page.split('[redacted]')[0];
+      return { _page: { $regex: `^${escapeRegex(prefix)}(?:\\[redacted\\]|[^/?#]+)/?$`, $options: 'i' } };
+    });
+    clauses.push(pageClauses.length === 1 ? pageClauses[0] : { $or: pageClauses });
+  }
   if (search) clauses.push({ _hay: { $regex: escapeRegex(search), $options: 'i' } });
   if (!clauses.length) return {};
   if (clauses.length === 1) return clauses[0];

@@ -339,32 +339,30 @@ function createApp(options = {}) {
       const usePrefix = matchRaw === 'exact' ? false : (wantsPrefix || isTournamentRoot);
       const matchMode = usePrefix ? 'prefix' : 'exact';
 
+      if (!apiKey) {
+        return res.status(400).json({ error: 'apiKey query param required' });
+      }
       const dateFilter = buildDateFilter(req);
-      const apiKeyFilter = apiKey ? { apiKey } : {};
       const events = db.collection(eventsCollectionName());
+      const secretPath = String(normalizedPath).includes('[redacted]');
+      const readablePrefix = secretPath ? normalizedPath.split('[redacted]')[0] : normalizedPath;
       const countMasked = async (eventName) => {
-        const base = { ...apiKeyFilter, event_name: eventName, ...dateFilter };
-        if (!String(normalizedPath).includes('[redacted]') && usePrefix) {
+        const base = { apiKey, event_name: eventName, ...dateFilter };
+        if (secretPath) {
+          // Count in Mongo. Do not load page rows into Node on this public route.
+          const prefixRegex = usePrefix
+            ? `^${escapeRegex(readablePrefix)}`
+            : `^${escapeRegex(readablePrefix)}[^/?#]+/?$`;
+          return events.countDocuments({ ...base, 'data.page': { $regex: prefixRegex, $options: 'i' } });
+        }
+        if (usePrefix) {
           const prefixRegex = `^${escapeRegex(normalizedPath)}(?:/.*)?$`;
           return events.countDocuments({ ...base, 'data.page': { $regex: prefixRegex, $options: 'i' } });
         }
-        if (!String(normalizedPath).includes('[redacted]') && !usePrefix) {
-          return events.countDocuments({
-            ...base,
-            'data.page': { $in: [normalizedPath, `${normalizedPath}/`] },
-          });
-        }
-        const cursor = events.find(base, { projection: { page: 1, 'data.page': 1 } });
-        const rows = await cursor.toArray();
-        let count = 0;
-        for (const doc of rows) {
-          const page = maskAddress(normalizePagePath(String(doc.page || doc.data?.page || '').split('?')[0]));
-          const hit = usePrefix
-            ? page === normalizedPath || page.startsWith(`${normalizedPath}/`)
-            : page === normalizedPath || page === `${normalizedPath}/`;
-          if (hit) count += 1;
-        }
-        return count;
+        return events.countDocuments({
+          ...base,
+          'data.page': { $in: [normalizedPath, `${normalizedPath}/`] },
+        });
       };
       const [totalPageViews, totalShares] = await Promise.all([
         countMasked('page_view'),

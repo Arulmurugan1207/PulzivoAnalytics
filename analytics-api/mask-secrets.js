@@ -299,19 +299,6 @@ function mergeTopPageRows(rows) {
   return [...map.values()].sort((a, b) => b.views - a.views || String(a._id).localeCompare(String(b._id)));
 }
 
-function historyRowMatches(row, query = {}) {
-  const pages = String(query.pages || '').split(',').map((s) => s.trim()).filter(Boolean);
-  const search = String(query.search || '').trim().toLowerCase();
-  const page = maskAddress(String(row.page || row._page || ''));
-  if (pages.length && !pages.includes(page)) return false;
-  if (!search) return true;
-  // Search the masked address, never the stored token.
-  const hay = [row.event_name, page, row.user_id, row.country, row.session_id, row._country, row._device]
-    .map((value) => String(value || '').toLowerCase())
-    .join(' ');
-  return hay.includes(search);
-}
-
 function safeLogValue(value) {
   if (value == null) return value;
   if (value instanceof Error) {
@@ -338,6 +325,5 @@ module.exports = {
   isPlainObject,
   mergeCountRows,
   mergeTopPageRows,
-  historyRowMatches,
   safeLogValue,
 };
