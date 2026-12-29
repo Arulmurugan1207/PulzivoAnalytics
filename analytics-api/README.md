@@ -64,7 +64,13 @@ Do **not** deploy this image over Cloud Run service `analytics` (the marketing S
 
 On startup the API calls `createIndex` for `{ apiKey: 1, timestamp: 1 }` (plus event name, createdAt, receivedAt, and session_id companions). Index creation does not update or delete event documents. Dashboard routes aggregate in Mongo; they no longer pull every matching event into Node.
 
-Ingest accepts an optional `event_id` (also `eventId`). Retries of the same id for one site are stored once. Trackers that send no id still insert every event. The unique index for that field is **not** created on startup. After this API is deployed, the owner creates it:
+Ingest accepts an optional `event_id` (also `eventId`). Retries of the same id for one site are stored once. Trackers that send no id still insert every event. The unique index for that field is **not** created on startup. After #106 is merged, and before the API is deployed, the owner creates it:
+
+```bash
+MONGODB_URI=... MONGODB_DB=analytics node scripts/create-event-id-index.js --confirm
+```
+
+The script reads the database address from the environment, never prints it, and does nothing if `events_apiKey_event_id` already exists. It creates:
 
 ```javascript
 db.events.createIndex(

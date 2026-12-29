@@ -268,7 +268,7 @@ test('POST persists events when Mongo db is injected', async () => {
       if (name === 'api_keys') return { async findOne() { return null; } };
       assert.equal(name, 'events');
       return {
-        find() { return { async toArray() { return []; } }; },
+        find() { return { project() { return this; }, async toArray() { return []; } }; },
         async insertMany(docs) {
           inserted.push(...docs);
           return { insertedCount: docs.length };

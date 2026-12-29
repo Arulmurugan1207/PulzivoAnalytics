@@ -20,7 +20,7 @@ const { registerMetricRoutes, reportScope } = require('./metrics');
 const { isCrawlerUserAgent, createRateGuard } = require('./bots');
 const { loadExclusionRules, isExcludedEvent, exclusionMatch } = require('./owner-exclusion');
 const { ensureEventIndexes } = require('./indexes');
-const { persistEvents } = require('./ingest');
+const { persistEvents, lookupStoredEventIds, idKey } = require('./ingest');
 const { maskEvent, maskAddress, maskResponse, safeLogValue } = require('./mask-secrets');
 
 const DEFAULT_ORIGINS = [
@@ -398,7 +398,16 @@ function createApp(options = {}) {
   const persistIngest = async (req, res) => {
     const { kept: uaFree, dropped } = dropCrawlerEvents(normalizeEvents(req), req.get('user-agent'));
     if (dropped) console.log(`[analytics-api] dropped ${dropped} crawler event(s)`);
-    const { fresh, replayed } = await splitStoredRetries(db, uaFree);
+    let storedIds = new Set();
+    if (db) {
+      try {
+        storedIds = await lookupStoredEventIds(db.collection(eventsCollectionName()), uaFree);
+      } catch (err) {
+        console.error('[analytics-api] stored event id lookup failed', safeLogValue(err));
+        return res.status(503).json({ status: 'error', retry: true, error: 'event store unavailable' });
+      }
+    }
+    const { fresh, replayed } = splitStoredRetries(uaFree, storedIds);
     const { kept: botFree, dropped: flooded } = rateGuard(fresh);
     if (flooded) console.log(`[analytics-api] dropped ${flooded} event(s) over the per-visitor rate limit`);
     const events = await dropExcludedEvents(db, [...replayed, ...botFree]);
@@ -413,7 +422,7 @@ function createApp(options = {}) {
           receivedAt: now,
           createdAt: event.createdAt ? new Date(event.createdAt) : now,
         }));
-        await persistEvents(db, docs);
+        await persistEvents(db, docs, storedIds);
       } catch (err) {
         console.error('[analytics-api] event insert failed', safeLogValue(err));
         return res.status(503).json({ status: 'error', retry: true, error: 'event save failed' });
@@ -549,28 +558,14 @@ async function dropExcludedEvents(db, events) {
  * the per-visitor rate limit. New or unknown ids still count, so a client
  * cannot get past the limit by inventing ids. Events with no id always count.
  */
-async function splitStoredRetries(db, events) {
+function splitStoredRetries(events, storedIds) {
   const list = Array.isArray(events) ? events : [];
-  if (!db || !list.length) return { fresh: list, replayed: [] };
-  const keyed = list.filter((event) => event && event.event_id);
-  if (!keyed.length) return { fresh: list, replayed: [] };
-  const ids = [...new Set(keyed.map((event) => event.event_id))];
-  const apiKeys = [...new Set(keyed.map((event) => event.apiKey).filter(Boolean))];
-  const filter = { event_id: { $in: ids } };
-  if (apiKeys.length === 1) filter.apiKey = apiKeys[0];
-  else if (apiKeys.length > 1) filter.apiKey = { $in: apiKeys };
-  let rows = [];
-  try {
-    rows = await db.collection(eventsCollectionName()).find(filter).toArray();
-  } catch (err) {
-    console.error('[analytics-api] stored event id lookup failed', safeLogValue(err));
-    return { fresh: list, replayed: [] };
-  }
-  const seen = new Set(rows.filter((row) => row.event_id).map((row) => `${row.apiKey || ''}\0${row.event_id}`));
+  const seen = storedIds instanceof Set ? storedIds : new Set();
+  if (!list.length || !seen.size) return { fresh: list, replayed: [] };
   const fresh = [];
   const replayed = [];
   for (const event of list) {
-    if (event.event_id && seen.has(`${event.apiKey || ''}\0${event.event_id}`)) replayed.push(event);
+    if (event && event.event_id && seen.has(idKey(event))) replayed.push(event);
     else fresh.push(event);
   }
   return { fresh, replayed };

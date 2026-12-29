@@ -6,6 +6,7 @@ const { createApp, normalizeEvents } = require('./server');
 const { createMemoryDb } = require('./memory-db');
 const { CONVERSION_EVENTS, sanitizeIngestUrls } = require('./query');
 const { EVENT_ID_INDEX, EVENT_INDEXES } = require('./indexes');
+const { storedEventIdFilter, lookupStoredEventIds, STORED_EVENT_ID_PROJECTION } = require('./ingest');
 const { clearExclusionCache } = require('./owner-exclusion');
 const { seedOwner } = require('./test-auth');
 const { stripQueryFromUrl } = require('./query');
@@ -44,7 +45,7 @@ test('failed saves and a missing database return a retryable error', async () =>
     collection(name) {
       if (name === 'api_keys') return { async findOne() { return null; } };
       return {
-        find() { return { async toArray() { return []; } }; },
+        find() { return { project() { return this; }, async toArray() { return []; } }; },
         async insertMany() { throw new Error('disk full'); },
       };
     },
@@ -123,15 +124,18 @@ test('partial batch failure is retryable and a retry fills only the missing rows
       if (name === 'api_keys') return { async findOne() { return null; } };
       return {
         find(filter = {}) {
-          return {
+          const cursor = {
+            project() { return cursor; },
             async toArray() {
               return stored.filter((doc) => {
                 if (filter.event_id && filter.event_id.$in && !filter.event_id.$in.includes(doc.event_id)) return false;
+                if (filter.event_id && filter.event_id.$type === 'string' && typeof doc.event_id !== 'string') return false;
                 if (filter.apiKey && doc.apiKey !== filter.apiKey) return false;
                 return true;
               });
             },
           };
+          return cursor;
         },
         async insertMany(docs) {
           if (failOnce) {
@@ -404,4 +408,79 @@ test('event id index stays off the startup list and is partial and unique', () =
   assert.equal(EVENT_INDEXES.some((spec) => spec.name === EVENT_ID_INDEX.name), false);
   assert.equal(EVENT_ID_INDEX.unique, true);
   assert.deepEqual(EVENT_ID_INDEX.partialFilterExpression, { event_id: { $type: 'string' } });
+});
+
+test('stored event id lookup names the site, the string type, and only apiKey plus event_id', async () => {
+  assert.deepEqual(storedEventIdFilter(KEY, ['a1']), {
+    apiKey: KEY,
+    event_id: { $in: ['a1'], $type: 'string' },
+  });
+  assert.deepEqual(STORED_EVENT_ID_PROJECTION, { apiKey: 1, event_id: 1 });
+
+  const calls = [];
+  const col = {
+    find(filter) {
+      calls.push(filter);
+      return {
+        project(spec) {
+          calls.push(spec);
+          return this;
+        },
+        async toArray() {
+          return [{ apiKey: KEY, event_id: 'a1' }];
+        },
+      };
+    },
+  };
+  const seen = await lookupStoredEventIds(col, [
+    { apiKey: KEY, event_id: 'a1' },
+    { apiKey: KEY, event_id: 'a2' },
+  ]);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0], storedEventIdFilter(KEY, ['a1', 'a2']));
+  assert.deepEqual(calls[1], STORED_EVENT_ID_PROJECTION);
+  assert.equal(seen.has(`${KEY}\0a1`), true);
+});
+
+test('a payload with no site key skips the event id lookup', async () => {
+  let finds = 0;
+  const db = {
+    collection(name) {
+      if (name === 'api_keys') return { async findOne() { return null; } };
+      return {
+        find() {
+          finds += 1;
+          return { project() { return this; }, async toArray() { return []; } };
+        },
+        async insertMany(docs) { return { insertedCount: docs.length }; },
+      };
+    },
+  };
+  await withServer(createApp({ db }), async (url) => {
+    const res = await fetch(`${url}/analytics/log`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': BROWSER_UA },
+      body: JSON.stringify([{ event_name: 'page_view', event_id: 'no-site', data: { page: '/' } }]),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(finds, 0);
+  });
+});
+
+test('one ingest request looks up stored event ids once', async () => {
+  const db = createMemoryDb({ events: [] });
+  const events = db.collection('events');
+  const originalFind = events.find.bind(events);
+  let finds = 0;
+  events.find = (filter) => {
+    finds += 1;
+    return originalFind(filter);
+  };
+  await withServer(createApp({ db }), async (url) => {
+    const res = await post(url, [
+      { event_name: 'page_view', event_id: 'once-1', service: KEY, data: { page: '/' } },
+    ]);
+    assert.equal(res.status, 200);
+    assert.equal(finds, 1);
+  });
 });

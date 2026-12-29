@@ -11,8 +11,8 @@
 
 /**
  * Unique per-site event id. Partial so older rows without event_id stay valid.
- * Do not create this from process startup. The owner creates it in production
- * after the API that writes event_id is live:
+ * Do not create this from process startup. The owner creates it after #106
+ * is merged and before the API that writes event_id is deployed:
  *
  *   db.events.createIndex(
  *     { apiKey: 1, event_id: 1 },
