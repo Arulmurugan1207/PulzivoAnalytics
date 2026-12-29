@@ -71,15 +71,26 @@ function mongoTypeMatches(value, want) {
   return actual === want;
 }
 
+function isObjectId(value) {
+  return Boolean(value && typeof value === 'object' && (value._bsontype === 'ObjectId' || value.constructor?.name === 'ObjectId'));
+}
+
+function sameMongoValue(left, right) {
+  if (left === right) return true;
+  if (isObjectId(left) && isObjectId(right)) return String(left) === String(right);
+  return false;
+}
+
 function matchOp(docVal, op) {
   if (op instanceof RegExp) return typeof docVal === 'string' && op.test(docVal);
+  if (isObjectId(op)) return sameMongoValue(docVal, op);
   if (op && typeof op === 'object' && !Array.isArray(op) && !(op instanceof Date)) {
     if (op.$regex) {
       const rx = op.$regex instanceof RegExp ? op.$regex : new RegExp(op.$regex, op.$options || '');
       return typeof docVal === 'string' && rx.test(docVal);
     }
     if (Object.prototype.hasOwnProperty.call(op, '$in')) {
-      return (op.$in || []).some((v) => (v instanceof RegExp ? v.test(String(docVal ?? '')) : v === docVal));
+      return (op.$in || []).some((v) => (v instanceof RegExp ? v.test(String(docVal ?? '')) : sameMongoValue(docVal, v)));
     }
     if (Object.prototype.hasOwnProperty.call(op, '$nin')) {
       if (docVal == null || docVal === '') return !(op.$nin || []).includes(docVal);
@@ -97,7 +108,7 @@ function matchOp(docVal, op) {
     if (Object.prototype.hasOwnProperty.call(op, '$type')) ok = ok && mongoTypeMatches(docVal, op.$type);
     return ok;
   }
-  return docVal === op;
+  return sameMongoValue(docVal, op);
 }
 
 function matches(doc, filter) {
