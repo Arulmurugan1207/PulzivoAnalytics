@@ -28,6 +28,14 @@ import { buildFrictionView, FrictionKind, FrictionView, FRICTION_TITLES, FRICTIO
 import { buildEventDetail, EventDetailView, streamTime, streamTimeTitle } from './event-detail';
 import { isFreePlan } from '../../../growth/usage.logic';
 import { FounderOfferComponent } from '../../../growth/founder-offer';
+import {
+  dashboardPresetRange,
+  eventsPresetKey,
+  formatDateRangeLabel,
+  normalizeCustomRange,
+  rangeExportLines,
+  viewerTimeZone,
+} from '../../../utils/date-range';
 
 interface UserColor { bg: string; text: string; border: string; }
 
@@ -415,8 +423,7 @@ export class DashboardEvents implements OnInit, OnDestroy {
 
   get rangeContextLabel(): string {
     if (!this.dateRange.start || !this.dateRange.end) return this.activePreset;
-    const fmt = (date: Date) => date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    return `${this.activePreset} · ${fmt(this.dateRange.start)} – ${fmt(this.dateRange.end)}`;
+    return `${this.activePreset} · ${formatDateRangeLabel(this.dateRange.start, this.dateRange.end)}`;
   }
 
   // Filter Options
@@ -647,13 +654,8 @@ export class DashboardEvents implements OnInit, OnDestroy {
         // All time — clear the date filter
         this.dateRange = { start: null, end: null };
       } else {
-        const end = new Date();
-        const start = new Date();
-        if (presetConfig.days === 0) {
-          start.setHours(0, 0, 0, 0);
-        } else {
-          start.setDate(start.getDate() - presetConfig.days);
-        }
+        const key = eventsPresetKey(preset) ?? (presetConfig.days === 0 ? 'today' : `last${presetConfig.days}`);
+        const [start, end] = dashboardPresetRange(key);
         this.dateRange = { start, end };
       }
       this.onAdvancedFilterChange();
@@ -662,6 +664,10 @@ export class DashboardEvents implements OnInit, OnDestroy {
 
   onDateRangeChange(): void {
     if (this.dateRange.start && this.dateRange.end) {
+      const [start, end] = normalizeCustomRange(this.dateRange.start, this.dateRange.end);
+      const changed = start.getTime() !== this.dateRange.start.getTime()
+        || end.getTime() !== this.dateRange.end.getTime();
+      if (changed) this.dateRange = { start, end };
       this.activePreset = 'Custom';
       this.onAdvancedFilterChange();
     }
@@ -1438,6 +1444,19 @@ export class DashboardEvents implements OnInit, OnDestroy {
     }
   }
 
+  private exportRangeMeta(): { startDate: string | null; endDate: string | null; timeZone: string; label: string } {
+    const timeZone = viewerTimeZone();
+    if (!this.dateRange.start || !this.dateRange.end) {
+      return { startDate: null, endDate: null, timeZone, label: this.activePreset || 'All time' };
+    }
+    return {
+      startDate: this.dateRange.start.toISOString(),
+      endDate: this.dateRange.end.toISOString(),
+      timeZone,
+      label: formatDateRangeLabel(this.dateRange.start, this.dateRange.end, timeZone),
+    };
+  }
+
   private exportToCSV(data: HistoryEvent[], filename: string): void {
     const headers = ['Time', 'Event', 'User ID', 'Page', 'Country', 'Device', 'Data'];
     const rows = data.map(evt => [
@@ -1450,7 +1469,13 @@ export class DashboardEvents implements OnInit, OnDestroy {
       JSON.stringify(evt.data || {})
     ]);
 
+    const meta = this.dateRange.start && this.dateRange.end
+      ? rangeExportLines(this.dateRange.start, this.dateRange.end)
+      : [`Range,${this.activePreset || 'All time'}`, `Time zone,${viewerTimeZone()}`];
+
     const csvContent = [
+      ...meta,
+      '',
       headers.join(','),
       ...rows.map(row => row.map(cell => `"${cell}"`).join(','))
     ].join('\n');
@@ -1459,7 +1484,10 @@ export class DashboardEvents implements OnInit, OnDestroy {
   }
 
   private exportToJSON(data: HistoryEvent[], filename: string): void {
-    const jsonContent = JSON.stringify(data, null, 2);
+    const jsonContent = JSON.stringify({
+      dateRange: this.exportRangeMeta(),
+      events: data,
+    }, null, 2);
     this.downloadFile(jsonContent, filename, 'application/json');
   }
 

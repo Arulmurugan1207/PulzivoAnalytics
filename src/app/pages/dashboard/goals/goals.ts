@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { AnalyticsAPIService } from '../../../services/analytics-api.service';
 import { ApiKeysService } from '../../../services/api-keys.service';
 import { DemoService } from '../../../services/demo.service';
+import { dashboardPresetRange, formatDateRangeLabel, goalsPresetKey } from '../../../utils/date-range';
 
 export interface GoalDef {
   id: string;
@@ -68,6 +69,7 @@ export class DashboardGoals implements OnInit {
   loading = false;
   error: string | null = null;
   range: '7' | '30' = '30';
+  rangeLabel = '';
 
   constructor(
     private api: AnalyticsAPIService,
@@ -120,6 +122,8 @@ export class DashboardGoals implements OnInit {
   load(): void {
     const goal = this.selected;
     this.error = null;
+    const [start, end] = dashboardPresetRange(goalsPresetKey(this.range));
+    this.rangeLabel = formatDateRangeLabel(start, end);
     if (!goal) {
       this.report = null;
       return;
@@ -129,8 +133,6 @@ export class DashboardGoals implements OnInit {
       this.loading = false;
       return;
     }
-    const end = new Date();
-    const start = new Date(end.getTime() - Number(this.range) * 86400000);
     this.loading = true;
     this.api.getGoalConversion(goal.type, goal.value, { startDate: start, endDate: end }).subscribe({
       next: (report) => {

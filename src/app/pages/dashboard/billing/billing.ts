@@ -16,6 +16,7 @@ import { AuthService } from '../../../services/auth.service';
 import { environment } from '../../../../environments/environment';
 import { isFreePlan } from '../../../growth/usage.logic';
 import { FounderOfferComponent } from '../../../growth/founder-offer';
+import { lastNCalendarDays } from '../../../utils/date-range';
 
 interface PlanHistoryItem {
   _id: string;
@@ -313,9 +314,7 @@ export class DashboardBilling implements OnInit {
   loadUsageMetrics(userId: string): Promise<void> {
     this.loadingChart.set(true);
     return new Promise((resolve) => {
-      const endDate = new Date();
-      const startDate = new Date();
-      startDate.setDate(startDate.getDate() - 30);
+      const [startDate, endDate] = lastNCalendarDays(30);
 
       this.http.get<any>(`${environment.apiUrl}/users/${userId}/usage`, {
         params: {

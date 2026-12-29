@@ -24,7 +24,7 @@ jobs:
         run: |
           npm run test:server
           npm run test:copy
-          node --experimental-strip-types --test src/app/services/analytics-unreachable.test.ts src/app/growth/launch-offer.test.ts
+          TZ=America/New_York node --experimental-strip-types --test src/app/services/analytics-unreachable.test.ts src/app/growth/launch-offer.test.ts src/app/utils/date-range.test.ts
       - name: Live-check helpers
         run: |
           node --test scripts/site-integrity.spec.js scripts/deploy-verify.spec.js scripts/check-homepage-redirect.spec.js
