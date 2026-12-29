@@ -115,17 +115,27 @@ function matches(doc, filter) {
       const arr = getPath(doc, key);
       return Array.isArray(arr) && arr.some((item) => matches({ [key]: item, ...item }, value.$elemMatch));
     }
-    return matchOp(getPath(doc, key), value);
+    const docVal = getPath(doc, key);
+    const objectId = (item) => item && typeof item === 'object' && (item._bsontype === 'ObjectId' || item.constructor?.name === 'ObjectId');
+    if (objectId(value)) {
+      return objectId(docVal) && String(docVal) === String(value);
+    }
+    if (value && Array.isArray(value.$in) && value.$in.some(objectId)) {
+      return value.$in.some((item) => (objectId(item) || objectId(docVal)
+        ? objectId(item) && objectId(docVal) && String(item) === String(docVal)
+        : item === docVal));
+    }
+    return matchOp(docVal, value);
   });
 }
 
 class MemoryCollection {
   constructor(docs = []) {
-    this.docs = docs.map((d) => ({ ...d }));
+    this.docs = docs.map((d) => clone(d));
   }
 
   async insertMany(docs) {
-    this.docs.push(...docs.map((d) => ({ ...d })));
+    this.docs.push(...docs.map((d) => clone(d)));
     return { insertedCount: docs.length };
   }
 

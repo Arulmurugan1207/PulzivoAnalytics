@@ -18,15 +18,25 @@ function jwtSecret() {
   return String(process.env.JWT_SECRET || '').trim();
 }
 
+function sameIdVariant(left, right) {
+  const leftIsObjectId = left instanceof ObjectId;
+  const rightIsObjectId = right instanceof ObjectId;
+  if (leftIsObjectId !== rightIsObjectId) return false;
+  return String(left) === String(right);
+}
+
 function idVariants(id) {
   if (id == null || id === '') return [];
-  const values = [id];
+  const values = [];
+  const add = (value) => {
+    if (!values.some((existing) => sameIdVariant(existing, value))) values.push(value);
+  };
+  add(id);
   const text = String(id);
-  if (!values.some((value) => String(value) === text)) values.push(text);
+  add(text);
   if (/^[a-fA-F0-9]{24}$/.test(text)) {
     try {
-      const objectId = new ObjectId(text);
-      if (!values.some((value) => String(value) === String(objectId))) values.push(objectId);
+      add(new ObjectId(text));
     } catch {
       // keep string forms
     }
@@ -99,7 +109,7 @@ async function requireDashboardLogin(req, res, db, apiKey) {
     return null;
   }
   if (!user || user.isDeleted === true) {
-    res.status(401).json({ message: 'Authentication failed: invalid token', code: TOKEN_INVALID });
+    res.status(401).json({ message: 'Authentication failed: account not found', code: TOKEN_INVALID });
     return null;
   }
   const role = user.role || 'user';
