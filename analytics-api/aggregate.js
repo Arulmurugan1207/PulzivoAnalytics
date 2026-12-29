@@ -332,6 +332,10 @@ function hostnameExpr(expr) {
   };
 }
 
+// Host or subdomain only. A substring match would treat chatgpt.com as t.co.
+const SOCIAL_SOURCE_PATTERN = '(^|\\.)(facebook\\.com|fb\\.com|fb\\.me|twitter\\.com|x\\.com|t\\.co|instagram\\.com|linkedin\\.com|lnkd\\.in|reddit\\.com|redd\\.it|tiktok\\.com|youtube\\.com|youtu\\.be|whatsapp\\.com|wa\\.me|telegram\\.org|t\\.me|snapchat\\.com|pinterest\\.com|pin\\.it|threads\\.net)$|^(facebook|fb|instagram|ig|twitter|x|linkedin|reddit|tiktok|youtube|yt|whatsapp|wa|telegram|snapchat|pinterest|threads)$';
+const AI_SOURCE_PATTERN = '(^|\\.)(chatgpt\\.com|chat\\.openai\\.com|perplexity\\.ai|claude\\.ai|gemini\\.google\\.com|copilot\\.microsoft\\.com)$|^(chatgpt|openai|perplexity|claude|gemini|copilot)$';
+
 function sourceExpr() {
   return {
     $let: {
@@ -362,6 +366,15 @@ function sourceExpr() {
                   case: {
                     $and: [
                       { $gt: [{ $strLenCP: '$$utmSource' }, 0] },
+                      regexMatchExpr('$$utmSource', AI_SOURCE_PATTERN),
+                    ],
+                  },
+                  then: 'AI Assistant',
+                },
+                {
+                  case: {
+                    $and: [
+                      { $gt: [{ $strLenCP: '$$utmSource' }, 0] },
                       regexMatchExpr('$$utmSource', 'google|bing|duckduckgo|yahoo|baidu'),
                     ],
                   },
@@ -371,16 +384,17 @@ function sourceExpr() {
                   case: {
                     $and: [
                       { $gt: [{ $strLenCP: '$$utmSource' }, 0] },
-                      regexMatchExpr('$$utmSource', 'facebook|twitter|instagram|linkedin|reddit|tiktok|youtube|t\\.co'),
+                      regexMatchExpr('$$utmSource', SOCIAL_SOURCE_PATTERN),
                     ],
                   },
                   then: 'Social Media',
                 },
                 { case: { $gt: [{ $strLenCP: '$$utmSource' }, 0] }, then: 'Referral' },
                 { case: { $lte: [{ $strLenCP: '$$ref' }, 0] }, then: 'Direct' },
+                { case: regexMatchExpr('$$ref', AI_SOURCE_PATTERN), then: 'AI Assistant' },
                 { case: regexMatchExpr('$$ref', 'google|bing|duckduckgo|yahoo|baidu'), then: 'Organic Search' },
                 {
-                  case: regexMatchExpr('$$ref', 'facebook|twitter|instagram|linkedin|reddit|tiktok|youtube|t\\.co'),
+                  case: regexMatchExpr('$$ref', SOCIAL_SOURCE_PATTERN),
                   then: 'Social Media',
                 },
               ],

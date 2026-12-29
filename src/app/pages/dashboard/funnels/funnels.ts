@@ -67,7 +67,7 @@ export class DashboardFunnels implements OnInit {
   steps: { name: string; eventName: string }[] = [
     { name: 'Landing', eventName: 'page_view' },
     { name: 'Sign Up Started', eventName: 'signup_started' },
-    { name: 'Sign Up Completed', eventName: 'signup_completed' },
+    { name: 'Sign Up Completed', eventName: 'signup_completed' }, // also counts signup_complete
   ];
 
   // ─── Results state ─────────────────────────────────────────────────────────

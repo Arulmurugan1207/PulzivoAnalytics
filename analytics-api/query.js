@@ -576,6 +576,58 @@ function mergeUtmAttribution(data = {}, doc = {}) {
   return base;
 }
 
+const { knownSourceName, canonicalSourceName, normalizeHost } = require('./sources');
+
+const SEARCH_NAMES = new Set(['Google', 'Bing', 'DuckDuckGo', 'Yahoo', 'Baidu', 'Brave Search']);
+const SOCIAL_NAMES = new Set(['YouTube', 'Instagram', 'Facebook', 'X', 'WhatsApp', 'LinkedIn', 'Reddit', 'TikTok', 'Pinterest', 'Snapchat', 'Telegram', 'Threads']);
+const AI_NAMES = new Set(['ChatGPT', 'Perplexity', 'Claude', 'Gemini', 'Copilot']);
+const SOCIAL_DOMAINS = [
+  'facebook.com', 'fb.com', 'fb.me',
+  'twitter.com', 'x.com', 't.co',
+  'instagram.com', 'linkedin.com', 'lnkd.in',
+  'reddit.com', 'redd.it',
+  'tiktok.com', 'youtube.com', 'youtu.be',
+  'whatsapp.com', 'wa.me',
+  'telegram.org', 't.me',
+  'snapchat.com', 'pinterest.com', 'pin.it',
+  'threads.net',
+];
+const AI_DOMAINS = [
+  'chatgpt.com', 'chat.openai.com', 'perplexity.ai', 'claude.ai',
+  'gemini.google.com', 'copilot.microsoft.com',
+];
+const SOCIAL_TOKENS = new Set([
+  'facebook', 'fb', 'instagram', 'ig', 'twitter', 'x', 'linkedin', 'reddit',
+  'tiktok', 'youtube', 'yt', 'whatsapp', 'wa', 'telegram', 'snapchat', 'pinterest', 'threads',
+]);
+const AI_TOKENS = new Set(['chatgpt', 'openai', 'perplexity', 'claude', 'gemini', 'copilot']);
+
+function hostOrSubdomain(host, domain) {
+  return host === domain || host.endsWith('.' + domain);
+}
+
+function matchesDomainList(value, domains, tokens) {
+  const raw = String(value || '').trim().toLowerCase();
+  if (!raw) return false;
+  if (tokens.has(raw)) return true;
+  const host = normalizeHost(raw);
+  if (!host) return false;
+  if (tokens.has(host)) return true;
+  return domains.some((domain) => hostOrSubdomain(host, domain));
+}
+
+function isAiAssistantSource(value) {
+  const known = knownSourceName(value);
+  if (AI_NAMES.has(known)) return true;
+  return matchesDomainList(value, AI_DOMAINS, AI_TOKENS);
+}
+
+function isSocialSource(value) {
+  const known = knownSourceName(value);
+  if (SOCIAL_NAMES.has(known)) return true;
+  return matchesDomainList(value, SOCIAL_DOMAINS, SOCIAL_TOKENS);
+}
+
 function classifySource(data = {}, doc = {}) {
   const payload = data && typeof data === 'object' ? data : {};
   const attr = payload.attribution && typeof payload.attribution === 'object' ? payload.attribution : {};
@@ -588,24 +640,31 @@ function classifySource(data = {}, doc = {}) {
   if (utmSource) {
     const s = String(utmSource).toLowerCase();
     const known = knownSourceName(s);
+    if (isAiAssistantSource(s)) return 'AI Assistant';
     if (SEARCH_NAMES.has(known) || /google|bing|duckduckgo|yahoo|baidu/.test(s)) {
       return utmMedium === 'cpc' ? 'Paid Search' : 'Organic Search';
     }
-    if (SOCIAL_NAMES.has(known) || SOCIAL_HOST.test(s)) return 'Social Media';
+    if (isSocialSource(s)) return 'Social Media';
     return 'Referral';
   }
   const ref = attr.referrer_domain || hostnameOf(attr.referrer || payload.referrer);
   if (!ref) return 'Direct';
+  if (isAiAssistantSource(ref)) return 'AI Assistant';
   if (/google|bing|duckduckgo|yahoo|baidu/.test(ref)) return 'Organic Search';
-  if (SOCIAL_HOST.test(ref)) return 'Social Media';
+  if (isSocialSource(ref)) return 'Social Media';
   return 'Referral';
 }
 
-const SEARCH_NAMES = new Set(['Google', 'Bing', 'DuckDuckGo', 'Yahoo', 'Baidu', 'Brave Search']);
-const SOCIAL_NAMES = new Set(['YouTube', 'Instagram', 'Facebook', 'X', 'WhatsApp', 'LinkedIn', 'Reddit', 'TikTok', 'Pinterest', 'Snapchat', 'Telegram', 'Threads']);
-const SOCIAL_HOST = /facebook|fb\.me|fb\.com|twitter|instagram|linkedin|reddit|tiktok|youtube|t\.co|x\.com|whatsapp|wa\.me|telegram|t\.me|snapchat|pinterest|threads\.net/;
+const FUNNEL_EVENT_ALIASES = {
+  signup_completed: ['signup_completed', 'signup_complete'],
+  signup_complete: ['signup_completed', 'signup_complete'],
+};
 
-const { knownSourceName, canonicalSourceName, normalizeHost } = require('./sources');
+function funnelEventNames(stepEvent) {
+  const name = String(stepEvent || '').trim();
+  if (isPageView(name)) return [...PAGE_VIEW_EVENTS];
+  return FUNNEL_EVENT_ALIASES[name] ? [...FUNNEL_EVENT_ALIASES[name]] : [name];
+}
 
 function namedReferrer(value) {
   return knownSourceName(value);
@@ -727,6 +786,7 @@ module.exports = {
   sanitizeIngestUrls,
   readEventId,
   classifySource,
+  funnelEventNames,
   referrerIdentity,
   hostnameOf,
   formatHistoryEvent,

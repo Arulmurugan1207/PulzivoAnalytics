@@ -23,3 +23,19 @@ test('referrerIdentity merges utm tokens with their referrer host', () => {
   assert.strictEqual(classifySource({ attribution: { utm_source: 'yt' } }), 'Social Media');
   assert.strictEqual(classifySource({ attribution: { utm_source: 'brave' } }), 'Organic Search');
 });
+
+test('social hosts match on host or subdomain boundaries, not substrings', () => {
+  assert.strictEqual(classifySource({ attribution: { referrer_domain: 't.co' } }), 'Social Media');
+  assert.strictEqual(classifySource({ attribution: { referrer_domain: 'www.t.co' } }), 'Social Media');
+  assert.strictEqual(classifySource({ attribution: { referrer: 'https://t.co/abc' } }), 'Social Media');
+  assert.strictEqual(classifySource({ attribution: { referrer_domain: 'l.instagram.com' } }), 'Social Media');
+  assert.strictEqual(classifySource({ attribution: { referrer_domain: 'chatgpt.com' } }), 'AI Assistant');
+  assert.strictEqual(classifySource({ attribution: { referrer_domain: 'chat.openai.com' } }), 'AI Assistant');
+  assert.strictEqual(classifySource({ attribution: { utm_source: 'chatgpt' } }), 'AI Assistant');
+  assert.strictEqual(classifySource({ attribution: { referrer_domain: 'perplexity.ai' } }), 'AI Assistant');
+  assert.strictEqual(classifySource({ attribution: { referrer_domain: 'fox.com' } }), 'Referral');
+  assert.strictEqual(classifySource({ attribution: { referrer_domain: 'nott.co.example' } }), 'Referral');
+  assert.strictEqual(classifySource({ attribution: { referrer_domain: 'myfacebook.com' } }), 'Referral');
+  assert.strictEqual(referrerIdentity({ attribution: { referrer_domain: 'chatgpt.com' } }).name, 'ChatGPT');
+  assert.strictEqual(referrerIdentity({ attribution: { referrer_domain: 'chatgpt.com' } }).channel, 'AI Assistant');
+});

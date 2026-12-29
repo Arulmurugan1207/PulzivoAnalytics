@@ -289,6 +289,27 @@ test('geography counts distinct visitors and keeps page views on views', async (
   });
 });
 
+test('default funnel step counts signup_complete and signup_completed as one visitor', async () => {
+  const now = Date.now();
+  const db = createMemoryDb({
+    events: [
+      { apiKey: KEY, event_name: 'signup_complete', user_id: 'u1', session_id: 's1', timestamp: now, data: { page: '/thanks' } },
+      { apiKey: KEY, event_name: 'signup_completed', user_id: 'u1', session_id: 's1', timestamp: now + 1, data: { page: '/thanks' } },
+      { apiKey: KEY, event_name: 'signup_complete', user_id: 'u2', session_id: 's2', timestamp: now, data: { page: '/thanks' } },
+      { apiKey: KEY, event_name: 'signup_completed', user_id: 'u3', session_id: 's3', timestamp: now, data: { page: '/thanks' } },
+    ],
+  });
+  await withServer(createApp({ db }), async (url) => {
+    const completed = await (await fetch(`${url}/analytics/funnel-events/signup_completed?apiKey=${KEY}&limit=100`)).json();
+    const complete = await (await fetch(`${url}/analytics/funnel-events/signup_complete?apiKey=${KEY}&limit=100`)).json();
+    assert.equal(completed.uniqueVisitors, 3);
+    assert.equal(complete.uniqueVisitors, 3);
+    const stored = await db.collection('events').find({}).toArray();
+    assert.ok(stored.some((row) => row.event_name === 'signup_complete'));
+    assert.ok(stored.some((row) => row.event_name === 'signup_completed'));
+  });
+});
+
 test('event id index stays off the startup list and is partial and unique', () => {
   assert.equal(EVENT_INDEXES.some((spec) => spec.name === EVENT_ID_INDEX.name), false);
   assert.equal(EVENT_ID_INDEX.unique, true);

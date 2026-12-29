@@ -15,6 +15,7 @@ const {
   extractUtm,
   attributionHasSignal,
   classifySource,
+  funnelEventNames,
   referrerIdentity,
   formatHistoryEvent,
   sessionIdOf,
@@ -766,7 +767,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
   app.get('/analytics/funnel-events/:stepEvent', guarded(async (req, res, apiKey, col) => {
     const stepEvent = String(req.params.stepEvent || '').trim();
     const limit = clampInt(req.query.limit, 20, 1, 1000);
-    const names = isPageView(stepEvent) ? PAGE_VIEW_EVENTS : [stepEvent];
+    const names = funnelEventNames(stepEvent);
     const filter = composeMatch(apiKey, req, { event_name: { $in: names } });
     const [total, docs] = await Promise.all([
       col.countDocuments(filter),
