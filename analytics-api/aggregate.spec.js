@@ -18,6 +18,7 @@ const {
   shapePageViews,
 } = require('./aggregate');
 const { percent, trendPct } = require('./query');
+const { seedOwner } = require('./test-auth');
 
 function listen(app) {
   return new Promise((resolve, reject) => {
@@ -227,6 +228,7 @@ test('overview routes aggregate instead of loading every event', async () => {
     return cursor;
   };
 
+  const auth = await seedOwner(db, { apiKey: 'K' });
   await withServer(createApp({ db }), async (url) => {
     const start = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
     const end = new Date(now).toISOString();
@@ -243,7 +245,7 @@ test('overview routes aggregate instead of loading every event', async () => {
       `/analytics/event-history?${q}&limit=10`,
     ];
     for (const path of paths) {
-      const res = await fetch(`${url}${path}`);
+      const res = await fetch(`${url}${path}`, path.includes('event-history') ? { headers: auth } : undefined);
       assert.equal(res.status, 200, path);
       const body = await res.json();
       assert.ok(body && typeof body === 'object', path);

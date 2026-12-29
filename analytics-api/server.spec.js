@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { createApp, DEFAULT_ORIGINS, parseOrigins, normalizeEvents, dropCrawlerEvents, buildDateFilter } = require('./server');
 const { createMemoryDb, matches } = require('./memory-db');
 const { extractUtm, classifySource } = require('./query');
+const { seedOwner } = require('./test-auth');
 
 function listen(app) {
   return new Promise((resolve, reject) => {
@@ -499,8 +500,9 @@ test('GET /analytics/page-views and top-pages scope by apiKey', async () => {
 
 test('GET /analytics/event-history returns recent events for the ingest key', async () => {
   const db = createMemoryDb({ events: tttDocs() });
+  const auth = await seedOwner(db, { apiKey: 'PULZ-PRD-TTT' });
   await withServer(createApp({ db }), async (url) => {
-    const res = await fetch(`${url}/analytics/event-history?apiKey=PULZ-PRD-TTT&limit=50`);
+    const res = await fetch(`${url}/analytics/event-history?apiKey=PULZ-PRD-TTT&limit=50`, { headers: auth });
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.total, 4);

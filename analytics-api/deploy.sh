@@ -16,6 +16,13 @@ fi
 
 gcloud config set project "${PROJECT}"
 
+JWT_SECRET_NAME="${JWT_SECRET_NAME:-JWT_SECRET}"
+if ! gcloud secrets describe "${JWT_SECRET_NAME}" --project "${PROJECT}" >/dev/null 2>&1; then
+  echo "Secret ${JWT_SECRET_NAME} is missing in project ${PROJECT}." >&2
+  echo "Create it with App Engine's existing analytics JWT value after the owner approves, and grant the Cloud Run service account access. Refusing to deploy." >&2
+  exit 1
+fi
+
 DEPLOY_ARGS=(
   run deploy "${SERVICE}"
   --source "${SOURCE_DIR}"
@@ -30,11 +37,11 @@ DEPLOY_ARGS=(
   --min-instances 1
   --max-instances 5
   --cpu-boost
-  --set-env-vars "NODE_ENV=production,MONGODB_DB=analytics,API_KEYS_COLLECTION=api_keys,EVENTS_COLLECTION=events"
+  --update-env-vars "NODE_ENV=production,MONGODB_DB=analytics,API_KEYS_COLLECTION=api_keys,EVENTS_COLLECTION=events"
 )
 
 if [[ -n "${MONGODB_URI_SECRET:-analytics-mongodb-uri}" ]]; then
-  DEPLOY_ARGS+=(--set-secrets "MONGODB_URI=${MONGODB_URI_SECRET:-analytics-mongodb-uri}:latest")
+  DEPLOY_ARGS+=(--update-secrets "MONGODB_URI=${MONGODB_URI_SECRET:-analytics-mongodb-uri}:latest,JWT_SECRET=${JWT_SECRET_NAME}:latest")
 fi
 
 gcloud "${DEPLOY_ARGS[@]}"
