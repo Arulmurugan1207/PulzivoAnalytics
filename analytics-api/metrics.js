@@ -29,6 +29,16 @@ const { loadExclusionRules, exclusionMatch } = require('./owner-exclusion');
 const { CRAWLER_UA_PATTERN } = require('./bots');
 const { registerGoalRoutes } = require('./goals');
 const { loadImprovements } = require('./improve');
+const { maskEvent, maskResponse, maskAddress, safeLogValue, mergeTopPageRows, mergeCountRows } = require('./mask-secrets');
+const { requireDashboardLogin } = require('./dashboard-auth');
+
+const RAW_EVENT_ROUTES = new Set([
+  '/analytics/event-history',
+  '/analytics/session-events',
+  '/analytics/users/:userId/events',
+  '/analytics/funnel-events/:stepEvent',
+  '/analytics/realtime-events',
+]);
 
 /** Report-time filter: hide owner-excluded rows without deleting them. */
 function withExclusion(col, exclusion) {
@@ -106,7 +116,8 @@ async function findEvents(col, filter, options = {}) {
   if (options.sort) cursor = cursor.sort(options.sort);
   if (options.skip) cursor = cursor.skip(options.skip);
   if (options.limit) cursor = cursor.limit(options.limit);
-  return cursor.toArray();
+  const rows = await cursor.toArray();
+  return rows.map((doc) => maskEvent(doc));
 }
 
 function sortByTime(docs) {
@@ -465,6 +476,11 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
       const apiKey = requireApiKey(req, res);
       if (!apiKey) return;
       const route = req.route && req.route.path;
+      if (RAW_EVENT_ROUTES.has(route)) {
+        const login = await requireDashboardLogin(req, res, db, apiKey);
+        if (!login) return;
+        req.dashboardUser = login;
+      }
       if (cache.ttlMs > 0 && req.method === 'GET' && CACHED_REPORTS.has(route)) {
         const key = cache.key(req);
         const hit = cache.get(key);
@@ -476,17 +492,21 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
         res.set('X-Report-Cache', 'miss');
         const json = res.json.bind(res);
         res.json = (body) => {
-          if (res.statusCode === 200) cache.set(key, body);
-          return json(body);
+          const masked = maskResponse(body);
+          if (res.statusCode === 200) cache.set(key, masked);
+          return json(masked);
         };
+      } else {
+        const json = res.json.bind(res);
+        res.json = (body) => json(maskResponse(body));
       }
       const rawCol = db.collection(process.env.EVENTS_COLLECTION || 'events');
       const rules = await loadExclusionRules(db, apiKey, { keysCollection: process.env.API_KEYS_COLLECTION || 'api_keys' });
       const col = reportScope(rawCol, exclusionMatch(rules));
       await handler(req, res, apiKey, col);
     } catch (err) {
-      console.error('[analytics-api] metrics failed', req.method, req.path, err);
-      return res.status(500).json({ error: err.message || 'metrics failed' });
+      console.error('[analytics-api] metrics failed', req.method, req.path, safeLogValue(err));
+      return res.status(500).json({ error: 'metrics failed' });
     }
   };
 
@@ -536,9 +556,9 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
   app.get('/analytics/top-pages', guarded(async (req, res, apiKey, col) => {
     const page = clampInt(req.query.page, 1, 1, 10000);
     const limit = clampInt(req.query.limit, 10, 1, 100);
-    const rows = await aggregate(col, topPagesPipeline(
+    const rows = mergeTopPageRows(await aggregate(col, topPagesPipeline(
       composeMatch(apiKey, req, { event_name: { $in: [...PAGE_VIEW_EVENTS, ...ENGAGEMENT_EVENTS] } }),
-    ));
+    )));
     return res.json(shapeTopPages(rows, page, limit));
   }));
 
@@ -667,7 +687,10 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
   // Outbound clicks, downloads, 404s, site search, goals, revenue, languages, screen sizes.
   app.get('/analytics/insights', guarded(async (req, res, apiKey, col) => {
     const rows = await aggregate(col, insightsPipeline(composeMatch(apiKey, req)));
-    return res.json(shapeInsights(rows[0] || {}));
+    const shaped = shapeInsights(rows[0] || {});
+    shaped.downloads = mergeCountRows(shaped.downloads, 'url');
+    shaped.notFound = mergeCountRows(shaped.notFound, 'page');
+    return res.json(shaped);
   }));
 
   // "Improve your site": rules-only top fixes + improved items (all plans).
@@ -720,15 +743,30 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
     const page = clampInt(req.query.page, 1, 1, 100000);
     const limit = clampInt(req.query.limit, 50, 1, 200);
     const match = composeMatch(apiKey, req);
-    const clientMatch = historyClientMatch(req.query || {});
+    const query = { ...(req.query || {}) };
+    const search = String(query.search || '').trim();
+    const pages = String(query.pages || '').split(',').map((value) => value.trim()).filter(Boolean);
+    const secretSearch = Boolean(search) && maskAddress(search) !== search;
+    const secretPage = pages.some((value) => !value.includes('[redacted]') && maskAddress(value) !== value);
+    if (secretSearch || secretPage) {
+      return res.json({
+        events: [],
+        total: 0,
+        pages: 1,
+        eventTypes: [],
+        filterOptions: { countries: [], devices: [], pages: [] },
+      });
+    }
+    const clientMatch = historyClientMatch(query);
     const [optionRows, pageRows, countRows] = await Promise.all([
       aggregate(col, eventHistoryOptionsPipeline(match)),
       aggregate(col, eventHistoryPagePipeline(match, { skip: (page - 1) * limit, limit, clientMatch })),
       aggregate(col, eventHistoryCountPipeline(match, clientMatch)),
     ]);
-    const facet = optionRows[0] || {};
     const total = countRows[0] ? countRows[0].n : 0;
+    const facet = optionRows[0] || {};
     const ids = (list) => (list || []).map((row) => row._id).filter((value) => value != null && value !== '');
+    const pageOptions = [...new Set(ids(facet.pages).map((value) => maskAddress(String(value))))].sort();
     return res.json({
       events: await attachKnownEmails(col, apiKey, pageRows.map(formatHistoryEvent)),
       total,
@@ -737,7 +775,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
       filterOptions: {
         countries: ids(facet.countries).sort(),
         devices: ids(facet.devices).sort(),
-        pages: ids(facet.pages).sort(),
+        pages: pageOptions,
       },
     });
   }));

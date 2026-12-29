@@ -21,6 +21,7 @@ const { isCrawlerUserAgent, createRateGuard } = require('./bots');
 const { loadExclusionRules, isExcludedEvent, exclusionMatch } = require('./owner-exclusion');
 const { ensureEventIndexes } = require('./indexes');
 const { persistEvents } = require('./ingest');
+const { maskEvent, maskAddress, maskResponse, safeLogValue } = require('./mask-secrets');
 
 const DEFAULT_ORIGINS = [
   'https://tabletennistube.com',
@@ -277,7 +278,7 @@ function createApp(options = {}) {
         limits: doc.limits || { daily: null, monthly: null, rateLimitPerMinute: null },
       });
     } catch (err) {
-      console.error('[analytics-api] validate failed', err);
+      console.error('[analytics-api] validate failed', safeLogValue(err));
       return res.status(503).json({ valid: false, message: 'API key store unavailable' });
     }
   });
@@ -302,8 +303,8 @@ function createApp(options = {}) {
       res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=60');
       return res.json({ totalPageViews, scriptCopied });
     } catch (err) {
-      console.error('[analytics-api] public-stats failed', err);
-      return res.status(500).json({ error: err.message || 'stats failed' });
+      console.error('[analytics-api] public-stats failed', safeLogValue(err));
+      return res.status(500).json({ error: 'stats failed' });
     }
   });
 
@@ -325,7 +326,7 @@ function createApp(options = {}) {
       } catch {
         decodedPath = rawPath;
       }
-      const normalizedPath = normalizePagePath(decodedPath.split('?')[0]);
+      const normalizedPath = maskAddress(normalizePagePath(decodedPath.split('?')[0]));
 
       const truthy = (value) => {
         const v = String(value ?? '').trim().toLowerCase();
@@ -341,36 +342,40 @@ function createApp(options = {}) {
       const usePrefix = matchRaw === 'exact' ? false : (wantsPrefix || isTournamentRoot);
       const matchMode = usePrefix ? 'prefix' : 'exact';
 
-      let pageFilter;
-      if (usePrefix) {
-        const prefixRegex = `^${escapeRegex(normalizedPath)}(?:/.*)?$`;
-        pageFilter = { 'data.page': { $regex: prefixRegex, $options: 'i' } };
-      } else {
-        const variants = Array.from(new Set([
-          normalizedPath,
-          `${normalizedPath}/`,
-          rawPath,
-          decodedPath,
-        ].map((p) => normalizePagePath(String(p || '').split('?')[0]))));
-        pageFilter = { 'data.page': { $in: variants } };
+      if (!apiKey) {
+        return res.status(400).json({ error: 'apiKey query param required' });
       }
-
       const dateFilter = buildDateFilter(req);
-      const apiKeyFilter = apiKey ? { apiKey } : {};
-      const rules = apiKey
-        ? await loadExclusionRules(db, apiKey, { keysCollection: apiKeysCollectionName() })
-        : { emails: new Set(), userIds: new Set() };
+      const rules = await loadExclusionRules(db, apiKey, { keysCollection: apiKeysCollectionName() });
       const events = reportScope(db.collection(eventsCollectionName()), exclusionMatch(rules));
+      const secretPath = String(normalizedPath).includes('[redacted]');
+      const readablePrefix = secretPath ? normalizedPath.split('[redacted]')[0] : normalizedPath;
+      const countMasked = async (eventName) => {
+        const base = { apiKey, event_name: eventName, ...dateFilter };
+        if (secretPath) {
+          // Count in Mongo. Do not load page rows into Node on this public route.
+          const prefixRegex = usePrefix
+            ? `^${escapeRegex(readablePrefix)}`
+            : `^${escapeRegex(readablePrefix)}[^/?#]+/?$`;
+          return events.countDocuments({ ...base, 'data.page': { $regex: prefixRegex, $options: 'i' } });
+        }
+        if (usePrefix) {
+          const prefixRegex = `^${escapeRegex(normalizedPath)}(?:/.*)?$`;
+          return events.countDocuments({ ...base, 'data.page': { $regex: prefixRegex, $options: 'i' } });
+        }
+        return events.countDocuments({
+          ...base,
+          'data.page': { $in: [normalizedPath, `${normalizedPath}/`] },
+        });
+      };
       const [totalPageViews, totalShares] = await Promise.all([
-        events.countDocuments({ ...apiKeyFilter, event_name: 'page_view', ...pageFilter, ...dateFilter }),
-        events.countDocuments({ ...apiKeyFilter, event_name: 'article_share', ...pageFilter, ...dateFilter }),
+        countMasked('page_view'),
+        countMasked('article_share'),
       ]);
 
       res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.set('Pragma', 'no-cache');
-      return res.json({
-        apiKey: apiKey || null,
-        scopedByApiKey: Boolean(apiKey),
+      return res.json(maskResponse({
         path: normalizedPath,
         match: matchMode,
         totalPageViews,
@@ -378,10 +383,10 @@ function createApp(options = {}) {
         count: totalPageViews,
         totalShares,
         shares: totalShares,
-      });
+      }));
     } catch (err) {
-      console.error('[analytics-api] page-stats failed', err);
-      return res.status(500).json({ error: err.message || 'stats failed' });
+      console.error('[analytics-api] page-stats failed', safeLogValue(err));
+      return res.status(500).json({ error: 'stats failed' });
     }
   });
 
@@ -393,26 +398,29 @@ function createApp(options = {}) {
   const persistIngest = async (req, res) => {
     const { kept: uaFree, dropped } = dropCrawlerEvents(normalizeEvents(req), req.get('user-agent'));
     if (dropped) console.log(`[analytics-api] dropped ${dropped} crawler event(s)`);
-    const { kept: botFree, dropped: flooded } = rateGuard(uaFree);
+    const { fresh, replayed } = await splitStoredRetries(db, uaFree);
+    const { kept: botFree, dropped: flooded } = rateGuard(fresh);
     if (flooded) console.log(`[analytics-api] dropped ${flooded} event(s) over the per-visitor rate limit`);
-    const events = await dropExcludedEvents(db, botFree);
-    if (!events.length) {
-      return res.status(200).json({ status: 'ok' });
+    const events = await dropExcludedEvents(db, [...replayed, ...botFree]);
+    if (events.length) {
+      if (!db) {
+        return res.status(503).json({ status: 'error', retry: true, error: 'event store unavailable' });
+      }
+      try {
+        const now = new Date();
+        const docs = events.map(withDerivedCountry).map((event) => maskEvent({
+          ...event,
+          receivedAt: now,
+          createdAt: event.createdAt ? new Date(event.createdAt) : now,
+        }));
+        await persistEvents(db, docs);
+      } catch (err) {
+        console.error('[analytics-api] event insert failed', safeLogValue(err));
+        return res.status(503).json({ status: 'error', retry: true, error: 'event save failed' });
+      }
     }
-    if (!db) {
-      return res.status(503).json({ status: 'error', retry: true, error: 'event store unavailable' });
-    }
-    try {
-      const now = new Date();
-      const docs = events.map(withDerivedCountry).map((event) => ({
-        ...event,
-        receivedAt: now,
-        createdAt: event.createdAt ? new Date(event.createdAt) : now,
-      }));
-      await persistEvents(db, docs);
-    } catch (err) {
-      console.error('[analytics-api] event insert failed', err);
-      return res.status(503).json({ status: 'error', retry: true, error: 'event save failed' });
+    if (flooded) {
+      return res.status(429).json({ status: 'error', retry: true, error: 'rate limited' });
     }
     return res.status(200).json({ status: 'ok' });
   };
@@ -495,8 +503,7 @@ function normalizeEvents(req) {
         utm_term: event.utm_term,
       });
       if (Object.prototype.hasOwnProperty.call(data, 'text')) data.text = safeClickText(data.text);
-      const eventId = readEventId(event);
-      const normalized = {
+      const masked = maskEvent({
         event_name: event.event_name || event.eventType || event.name || 'unknown',
         user_id: event.user_id || event.userId || null,
         user_email: event.user_email || event.userEmail || null,
@@ -506,9 +513,10 @@ function normalizeEvents(req) {
         page,
         session_id: event.session_id || data.session_id || null,
         timestamp: toDate(event.timestamp || data.timestamp) || new Date(),
-      };
-      if (eventId) normalized.event_id = eventId;
-      return sanitizeIngestUrls(normalized);
+      });
+      const eventId = readEventId(event);
+      if (eventId) masked.event_id = eventId;
+      return sanitizeIngestUrls(masked);
     });
 }
 
@@ -534,6 +542,38 @@ async function dropExcludedEvents(db, events) {
   const excluded = list.length - kept.length;
   if (excluded) console.log(`[analytics-api] dropped ${excluded} owner-excluded event(s)`);
   return kept;
+}
+
+/**
+ * A retry of an event_id that is already stored must not count again toward
+ * the per-visitor rate limit. New or unknown ids still count, so a client
+ * cannot get past the limit by inventing ids. Events with no id always count.
+ */
+async function splitStoredRetries(db, events) {
+  const list = Array.isArray(events) ? events : [];
+  if (!db || !list.length) return { fresh: list, replayed: [] };
+  const keyed = list.filter((event) => event && event.event_id);
+  if (!keyed.length) return { fresh: list, replayed: [] };
+  const ids = [...new Set(keyed.map((event) => event.event_id))];
+  const apiKeys = [...new Set(keyed.map((event) => event.apiKey).filter(Boolean))];
+  const filter = { event_id: { $in: ids } };
+  if (apiKeys.length === 1) filter.apiKey = apiKeys[0];
+  else if (apiKeys.length > 1) filter.apiKey = { $in: apiKeys };
+  let rows = [];
+  try {
+    rows = await db.collection(eventsCollectionName()).find(filter).toArray();
+  } catch (err) {
+    console.error('[analytics-api] stored event id lookup failed', safeLogValue(err));
+    return { fresh: list, replayed: [] };
+  }
+  const seen = new Set(rows.filter((row) => row.event_id).map((row) => `${row.apiKey || ''}\0${row.event_id}`));
+  const fresh = [];
+  const replayed = [];
+  for (const event of list) {
+    if (event.event_id && seen.has(`${event.apiKey || ''}\0${event.event_id}`)) replayed.push(event);
+    else fresh.push(event);
+  }
+  return { fresh, replayed };
 }
 
 function dropCrawlerEvents(events, requestUserAgent) {
@@ -564,14 +604,14 @@ async function start() {
   try {
     ({ client, db } = await connectMongo());
   } catch (err) {
-    console.error('[analytics-api] Mongo connect failed; ingest will return a retryable error', err);
+    console.error('[analytics-api] Mongo connect failed; ingest will return a retryable error', safeLogValue(err));
   }
   const app = createApp({ db });
   if (db) {
     // Do not await: index builds must not hold the startup probe.
     // createIndex is idempotent and does not rewrite event documents.
     ensureEventIndexes(db).catch((err) => {
-      console.error('[analytics-api] ensure indexes failed', err);
+      console.error('[analytics-api] ensure indexes failed', safeLogValue(err));
     });
   }
   const server = app.listen(port, host, () => {
@@ -589,7 +629,7 @@ async function start() {
 
 if (require.main === module) {
   start().catch((err) => {
-    console.error(err);
+    console.error(safeLogValue(err));
     process.exit(1);
   });
 }

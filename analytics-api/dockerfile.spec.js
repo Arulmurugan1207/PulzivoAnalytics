@@ -41,7 +41,7 @@ test('Dockerfile copies the full runtime tree, not only server.js', () => {
 test('dockerignore / gcloudignore do not drop runtime modules', () => {
   const dockerignore = fs.readFileSync(path.join(ROOT, '.dockerignore'), 'utf8');
   const gcloudignore = fs.readFileSync(path.join(ROOT, '.gcloudignore'), 'utf8');
-  for (const file of ['query.js', 'metrics.js', 'server.js', 'package.json', 'package-lock.json']) {
+  for (const file of ['query.js', 'metrics.js', 'server.js', 'mask-secrets.js', 'dashboard-auth.js', 'package.json', 'package-lock.json']) {
     assert.doesNotMatch(dockerignore, new RegExp(`^${file.replace('.', '\\.')}$`, 'm'));
     assert.doesNotMatch(gcloudignore, new RegExp(`^${file.replace('.', '\\.')}$`, 'm'));
   }

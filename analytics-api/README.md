@@ -19,7 +19,7 @@ Live URL: `https://pulzivo-analytics-api-167308220305.us-east1.run.app`. Tracker
 | GET | `/analytics/metrics` | `200` overview KPIs for `apiKey` + date range |
 | GET | `/analytics/page-views` | `200` `{ trend, period }` |
 | GET | `/analytics/top-pages` | `200` paginated page-view ranks |
-| GET | `/analytics/event-history` | `200` `{ events, total, eventTypes, filterOptions }` |
+| GET | `/analytics/event-history` | `200` with a dashboard login; `401` without one |
 | GET | `/analytics/events-breakdown` | `200` event / click / custom breakdown |
 | GET | `/health` | `200` |
 
@@ -33,6 +33,8 @@ CORS allowlist (OPTIONS preflight and GET/POST on every `/analytics/*` route):
 - `http://localhost:4201` and `http://127.0.0.1:4201` (`ng serve`), plus any other `localhost` / `127.0.0.1` port
 
 `Access-Control-Allow-Origin` is the request origin when it is allowlisted. A missing `apiKey` is still `400` on metric reads. `CORS_ORIGINS` adds origins; it does not remove the list above.
+
+Ingest masks one-time secrets in stored page addresses (`/reset-password/[redacted]` and similar). Ordinary ids, including 24-character tournament and player ids, stay unchanged. Older rows are masked on read. Event history, session events, per-user events, funnel events, and realtime events also require the same dashboard JWT App Engine issues. Aggregate reports still accept the site key. `GET /analytics/page-stats` needs an `apiKey`, or a site Origin that matches an active key's `allowedDomains`. If neither is present, the route returns `400`. `JWT_SECRET` must match App Engine. If it is unset, those raw-event routes fail closed.
 
 ## Deploy (GCP project `node-server-apis`)
 
@@ -54,8 +56,8 @@ gcloud run deploy pulzivo-analytics-api \
   --min-instances 1 \
   --max-instances 5 \
   --cpu-boost \
-  --set-env-vars "NODE_ENV=production,MONGODB_DB=analytics,API_KEYS_COLLECTION=api_keys,EVENTS_COLLECTION=events" \
-  --set-secrets "MONGODB_URI=analytics-mongodb-uri:latest"
+  --update-env-vars "NODE_ENV=production,MONGODB_DB=analytics,API_KEYS_COLLECTION=api_keys,EVENTS_COLLECTION=events" \
+  --update-secrets "MONGODB_URI=analytics-mongodb-uri:latest,JWT_SECRET=JWT_SECRET:latest"
 ```
 
 Do **not** deploy this image over Cloud Run service `analytics` (the marketing SPA).
@@ -78,6 +80,10 @@ db.events.createIndex(
 Cost: the tracker id is 16 hex characters. Each new event grows by about 30 bytes. The partial unique index adds about 40–60 bytes per event that has an id. Rows without `event_id` are not indexed.
 
 CORS origins default in `server.js`. Extra origins can be added with `CORS_ORIGINS` (gcloud `^@^` delimiter). That variable does not remove `pulzivo.com` or localhost.
+
+Use `--update-env-vars` and `--update-secrets`. `--set-env-vars` replaces the whole environment list and would drop live names such as `EXCLUDED_EMAILS` and `EXCLUDED_USER_IDS`.
+
+`JWT_SECRET` is not in Secret Manager for this project yet. After the owner approves, create that secret with App Engine's existing analytics JWT value and grant the Cloud Run service account access. Do not invent a new signing value. `deploy.sh` stops if the secret is missing.
 
 `MONGODB_URI` must be the **same prod Mongo** used by App Engine service `analytics` (database `analytics`). Create the Secret Manager secret if it does not exist:
 

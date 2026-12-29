@@ -7,6 +7,8 @@ const { createMemoryDb } = require('./memory-db');
 const { CONVERSION_EVENTS, sanitizeIngestUrls } = require('./query');
 const { EVENT_ID_INDEX, EVENT_INDEXES } = require('./indexes');
 const { clearExclusionCache } = require('./owner-exclusion');
+const { seedOwner } = require('./test-auth');
+const { stripQueryFromUrl } = require('./query');
 
 const KEY = 'PULZ-INGEST';
 const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/141.0.0.0 Safari/537.36';
@@ -299,15 +301,103 @@ test('default funnel step counts signup_complete and signup_completed as one vis
       { apiKey: KEY, event_name: 'signup_completed', user_id: 'u3', session_id: 's3', timestamp: now, data: { page: '/thanks' } },
     ],
   });
+  const auth = await seedOwner(db, { apiKey: KEY });
   await withServer(createApp({ db }), async (url) => {
-    const completed = await (await fetch(`${url}/analytics/funnel-events/signup_completed?apiKey=${KEY}&limit=100`)).json();
-    const complete = await (await fetch(`${url}/analytics/funnel-events/signup_complete?apiKey=${KEY}&limit=100`)).json();
+    const completed = await (await fetch(`${url}/analytics/funnel-events/signup_completed?apiKey=${KEY}&limit=100`, { headers: auth })).json();
+    const complete = await (await fetch(`${url}/analytics/funnel-events/signup_complete?apiKey=${KEY}&limit=100`, { headers: auth })).json();
     assert.equal(completed.uniqueVisitors, 3);
     assert.equal(complete.uniqueVisitors, 3);
     const stored = await db.collection('events').find({}).toArray();
     assert.ok(stored.some((row) => row.event_name === 'signup_complete'));
     assert.ok(stored.some((row) => row.event_name === 'signup_completed'));
   });
+});
+
+test('YouTube watch links keep only v= and look-alike hosts do not', () => {
+  assert.equal(
+    stripQueryFromUrl('https://www.youtube.com/watch?v=dQw4w9wgGcQ&list=PLxx&t=12'),
+    'https://www.youtube.com/watch?v=dQw4w9wgGcQ',
+  );
+  assert.equal(
+    stripQueryFromUrl('https://youtube.com/watch?v=dQw4w9wgGcQ&feature=share'),
+    'https://youtube.com/watch?v=dQw4w9wgGcQ',
+  );
+  assert.equal(
+    stripQueryFromUrl('https://m.youtube.com/watch?v=dQw4w9wgGcQ&t=9'),
+    'https://m.youtube.com/watch?v=dQw4w9wgGcQ',
+  );
+  assert.equal(
+    stripQueryFromUrl('https://music.youtube.com/watch?v=dQw4w9wgGcQ&list=OLAK'),
+    'https://music.youtube.com/watch?v=dQw4w9wgGcQ',
+  );
+  assert.equal(
+    stripQueryFromUrl('https://www.youtube.com/shorts/dQw4w9wgGcQ?feature=share'),
+    'https://www.youtube.com/shorts/dQw4w9wgGcQ',
+  );
+  assert.equal(
+    stripQueryFromUrl('https://youtube.com.evil.test/watch?v=dQw4w9wgGcQ&list=PLxx'),
+    'https://youtube.com.evil.test/watch',
+  );
+  assert.equal(
+    stripQueryFromUrl('https://notyoutube.com/watch?v=dQw4w9wgGcQ'),
+    'https://notyoutube.com/watch',
+  );
+});
+
+test('YouTube v= survives ingest and secret paths are still masked', () => {
+  const token = 'a1B2c3D4e5F6g7H8i9J0k1L2';
+  const events = normalizeEvents({
+    query: {},
+    body: [{
+      event_name: 'outbound_click',
+      service: KEY,
+      data: {
+        page: `/reset-password/${token}`,
+        url: 'https://www.youtube.com/watch?v=dQw4w9wgGcQ&list=PLsecret',
+      },
+    }],
+  });
+  assert.equal(events[0].data.url, 'https://www.youtube.com/watch?v=dQw4w9wgGcQ');
+  assert.equal(events[0].data.page, '/reset-password/[redacted]');
+  assert.equal(JSON.stringify(events[0]).includes(token), false);
+  assert.equal(JSON.stringify(events[0]).includes('PLsecret'), false);
+});
+
+test('a retry of a stored event id does not consume the rate limit again', async () => {
+  const previous = process.env.VISITOR_EVENT_LIMIT_PER_MIN;
+  process.env.VISITOR_EVENT_LIMIT_PER_MIN = '2';
+  const db = createMemoryDb({ events: [] });
+  try {
+    await withServer(createApp({ db }), async (url) => {
+      const first = [
+        { event_name: 'click', event_id: 'r1', service: KEY, user_id: 'visitor-rate', data: { page: '/' } },
+        { event_name: 'click', event_id: 'r2', service: KEY, user_id: 'visitor-rate', data: { page: '/' } },
+      ];
+      assert.equal((await post(url, first)).status, 200);
+      const retry = await post(url, first);
+      assert.equal(retry.status, 200);
+      assert.equal((await db.collection('events').find({}).toArray()).length, 2);
+
+      const over = await post(url, [
+        { event_name: 'click', event_id: 'r3', service: KEY, user_id: 'visitor-rate', data: { page: '/' } },
+      ]);
+      assert.equal(over.status, 429);
+      assert.equal((await over.json()).retry, true);
+      assert.equal((await db.collection('events').find({}).toArray()).length, 2);
+
+      const invented = await post(url, [
+        { event_name: 'click', event_id: 'r1', service: KEY, user_id: 'visitor-rate', data: { page: '/' } },
+        { event_name: 'click', event_id: 'fresh-invented', service: KEY, user_id: 'visitor-rate', data: { page: '/' } },
+      ]);
+      assert.equal(invented.status, 429);
+      const stored = await db.collection('events').find({}).toArray();
+      assert.equal(stored.length, 2);
+      assert.equal(stored.some((row) => row.event_id === 'fresh-invented'), false);
+    });
+  } finally {
+    if (previous == null) delete process.env.VISITOR_EVENT_LIMIT_PER_MIN;
+    else process.env.VISITOR_EVENT_LIMIT_PER_MIN = previous;
+  }
 });
 
 test('event id index stays off the startup list and is partial and unique', () => {

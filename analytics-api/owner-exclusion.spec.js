@@ -6,6 +6,7 @@ const { createApp } = require('./server');
 const { createMemoryDb } = require('./memory-db');
 const { buildRules, isExcludedEvent, exclusionMatch, clearExclusionCache } = require('./owner-exclusion');
 const { matches } = require('./memory-db');
+const { seedOwner } = require('./test-auth');
 
 const KEY = 'PULZ-PRD-OWNER';
 const OWNER = 'owner@example.com';
@@ -60,11 +61,12 @@ test('EXCLUDED_EMAILS env drops events and hides historical rows at report time'
   const old = { ...ev(OWNER, 'u-owner', '/old'), apiKey: KEY, service: KEY };
   const fan = { ...ev('fan@example.com', 'u-fan', '/fan'), apiKey: KEY, service: KEY };
   const db = createMemoryDb({ events: [old, fan], api_keys: [{ apiKey: KEY }] });
+  const auth = await seedOwner(db, { apiKey: KEY });
   await withServer(createApp({ db }), async (url) => {
     await fetch(`${url}/analytics/log?apiKey=${KEY}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify([ev(OWNER, 'u-owner')]),
     });
-    const hist = await (await fetch(`${url}/analytics/event-history?apiKey=${KEY}`)).json();
+    const hist = await (await fetch(`${url}/analytics/event-history?apiKey=${KEY}`, { headers: auth })).json();
     assert.deepEqual(hist.events.map((e) => e.user_id), ['u-fan']);
   });
   // Historical row is not deleted.
