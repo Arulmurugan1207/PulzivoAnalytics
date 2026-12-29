@@ -71,26 +71,15 @@ function mongoTypeMatches(value, want) {
   return actual === want;
 }
 
-function isObjectId(value) {
-  return Boolean(value && typeof value === 'object' && (value._bsontype === 'ObjectId' || value.constructor?.name === 'ObjectId'));
-}
-
-function sameMongoValue(left, right) {
-  if (left === right) return true;
-  if (isObjectId(left) && isObjectId(right)) return String(left) === String(right);
-  return false;
-}
-
 function matchOp(docVal, op) {
   if (op instanceof RegExp) return typeof docVal === 'string' && op.test(docVal);
-  if (isObjectId(op)) return sameMongoValue(docVal, op);
   if (op && typeof op === 'object' && !Array.isArray(op) && !(op instanceof Date)) {
     if (op.$regex) {
       const rx = op.$regex instanceof RegExp ? op.$regex : new RegExp(op.$regex, op.$options || '');
       return typeof docVal === 'string' && rx.test(docVal);
     }
     if (Object.prototype.hasOwnProperty.call(op, '$in')) {
-      return (op.$in || []).some((v) => (v instanceof RegExp ? v.test(String(docVal ?? '')) : sameMongoValue(docVal, v)));
+      return (op.$in || []).some((v) => (v instanceof RegExp ? v.test(String(docVal ?? '')) : v === docVal));
     }
     if (Object.prototype.hasOwnProperty.call(op, '$nin')) {
       if (docVal == null || docVal === '') return !(op.$nin || []).includes(docVal);
@@ -108,7 +97,7 @@ function matchOp(docVal, op) {
     if (Object.prototype.hasOwnProperty.call(op, '$type')) ok = ok && mongoTypeMatches(docVal, op.$type);
     return ok;
   }
-  return sameMongoValue(docVal, op);
+  return docVal === op;
 }
 
 function matches(doc, filter) {
@@ -126,17 +115,27 @@ function matches(doc, filter) {
       const arr = getPath(doc, key);
       return Array.isArray(arr) && arr.some((item) => matches({ [key]: item, ...item }, value.$elemMatch));
     }
-    return matchOp(getPath(doc, key), value);
+    const docVal = getPath(doc, key);
+    const objectId = (item) => item && typeof item === 'object' && (item._bsontype === 'ObjectId' || item.constructor?.name === 'ObjectId');
+    if (objectId(value)) {
+      return objectId(docVal) && String(docVal) === String(value);
+    }
+    if (value && Array.isArray(value.$in) && value.$in.some(objectId)) {
+      return value.$in.some((item) => (objectId(item) || objectId(docVal)
+        ? objectId(item) && objectId(docVal) && String(item) === String(docVal)
+        : item === docVal));
+    }
+    return matchOp(docVal, value);
   });
 }
 
 class MemoryCollection {
   constructor(docs = []) {
-    this.docs = docs.map((d) => ({ ...d }));
+    this.docs = docs.map((d) => clone(d));
   }
 
   async insertMany(docs) {
-    this.docs.push(...docs.map((d) => ({ ...d })));
+    this.docs.push(...docs.map((d) => clone(d)));
     return { insertedCount: docs.length };
   }
 
