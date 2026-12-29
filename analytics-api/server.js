@@ -20,6 +20,7 @@ const { registerMetricRoutes } = require('./metrics');
 const { isCrawlerUserAgent, createRateGuard } = require('./bots');
 const { loadExclusionRules, isExcludedEvent } = require('./owner-exclusion');
 const { ensureEventIndexes } = require('./indexes');
+const { maskEvent, maskAddress, maskResponse, safeLogValue } = require('./mask-secrets');
 
 const DEFAULT_ORIGINS = [
   'https://tabletennistube.com',
@@ -276,7 +277,7 @@ function createApp(options = {}) {
         limits: doc.limits || { daily: null, monthly: null, rateLimitPerMinute: null },
       });
     } catch (err) {
-      console.error('[analytics-api] validate failed', err);
+      console.error('[analytics-api] validate failed', safeLogValue(err));
       return res.status(503).json({ valid: false, message: 'API key store unavailable' });
     }
   });
@@ -299,8 +300,8 @@ function createApp(options = {}) {
       res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=60');
       return res.json({ totalPageViews, scriptCopied });
     } catch (err) {
-      console.error('[analytics-api] public-stats failed', err);
-      return res.status(500).json({ error: err.message || 'stats failed' });
+      console.error('[analytics-api] public-stats failed', safeLogValue(err));
+      return res.status(500).json({ error: 'stats failed' });
     }
   });
 
@@ -322,7 +323,7 @@ function createApp(options = {}) {
       } catch {
         decodedPath = rawPath;
       }
-      const normalizedPath = normalizePagePath(decodedPath.split('?')[0]);
+      const normalizedPath = maskAddress(normalizePagePath(decodedPath.split('?')[0]));
 
       const truthy = (value) => {
         const v = String(value ?? '').trim().toLowerCase();
@@ -362,9 +363,7 @@ function createApp(options = {}) {
 
       res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.set('Pragma', 'no-cache');
-      return res.json({
-        apiKey: apiKey || null,
-        scopedByApiKey: Boolean(apiKey),
+      return res.json(maskResponse({
         path: normalizedPath,
         match: matchMode,
         totalPageViews,
@@ -372,10 +371,10 @@ function createApp(options = {}) {
         count: totalPageViews,
         totalShares,
         shares: totalShares,
-      });
+      }));
     } catch (err) {
-      console.error('[analytics-api] page-stats failed', err);
-      return res.status(500).json({ error: err.message || 'stats failed' });
+      console.error('[analytics-api] page-stats failed', safeLogValue(err));
+      return res.status(500).json({ error: 'stats failed' });
     }
   });
 
@@ -393,7 +392,7 @@ function createApp(options = {}) {
     if (db && events.length) {
       try {
         const now = new Date();
-        const docs = events.map(withDerivedCountry).map((event) => ({
+        const docs = events.map(withDerivedCountry).map((event) => maskEvent({
           ...event,
           receivedAt: now,
           createdAt: event.createdAt ? new Date(event.createdAt) : now,
@@ -401,7 +400,7 @@ function createApp(options = {}) {
         await db.collection(eventsCollectionName()).insertMany(docs, { ordered: false });
       } catch (err) {
         // Ingest stays 200 like AE analytics — do not fail the tracker on a write error.
-        console.error('[analytics-api] event insert failed', err);
+        console.error('[analytics-api] event insert failed', safeLogValue(err));
       }
     }
     return res.status(200).json({ status: 'ok' });
@@ -485,7 +484,7 @@ function normalizeEvents(req) {
         utm_term: event.utm_term,
       });
       if (Object.prototype.hasOwnProperty.call(data, 'text')) data.text = safeClickText(data.text);
-      return {
+      return maskEvent({
         event_name: event.event_name || event.eventType || event.name || 'unknown',
         user_id: event.user_id || event.userId || null,
         user_email: event.user_email || event.userEmail || null,
@@ -495,7 +494,7 @@ function normalizeEvents(req) {
         page,
         session_id: event.session_id || data.session_id || null,
         timestamp: toDate(event.timestamp || data.timestamp) || new Date(),
-      };
+      });
     });
 }
 
@@ -551,14 +550,14 @@ async function start() {
   try {
     ({ client, db } = await connectMongo());
   } catch (err) {
-    console.error('[analytics-api] Mongo connect failed; serving ingest without persist', err);
+    console.error('[analytics-api] Mongo connect failed; serving ingest without persist', safeLogValue(err));
   }
   const app = createApp({ db });
   if (db) {
     // Do not await: index builds must not hold the startup probe.
     // createIndex is idempotent and does not rewrite event documents.
     ensureEventIndexes(db).catch((err) => {
-      console.error('[analytics-api] ensure indexes failed', err);
+      console.error('[analytics-api] ensure indexes failed', safeLogValue(err));
     });
   }
   const server = app.listen(port, host, () => {
@@ -576,7 +575,7 @@ async function start() {
 
 if (require.main === module) {
   start().catch((err) => {
-    console.error(err);
+    console.error(safeLogValue(err));
     process.exit(1);
   });
 }

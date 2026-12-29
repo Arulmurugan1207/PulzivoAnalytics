@@ -285,6 +285,13 @@ function evalOp(doc, op, arg, vars) {
       const flags = String(arg.options || '').includes('i') ? 'i' : '';
       return new RegExp(arg.regex, flags).test(input);
     }
+    case '$regexReplace': {
+      const input = evalExpr(doc, arg.input, vars);
+      if (input == null) return null;
+      if (typeof input !== 'string') return input;
+      const flags = `g${String(arg.options || '').includes('i') ? 'i' : ''}`;
+      return input.replace(new RegExp(arg.regex, flags), arg.replacement == null ? '' : String(arg.replacement));
+    }
     case '$dateToString': {
       const date = evalExpr(doc, arg.date, vars);
       return formatDate(date, arg.format || '%Y-%m-%d');
@@ -446,7 +453,23 @@ function applyStage(rows, stage) {
         const value = evalExpr(doc, expr, {});
         if (value !== REMOVE) extra[key] = value;
       }
-      return { ...doc, ...extra };
+      const next = { ...doc };
+      for (const [key, value] of Object.entries(extra)) {
+        if (!key.includes('.')) {
+          next[key] = value;
+          continue;
+        }
+        const parts = key.split('.');
+        let cursor = next;
+        for (let i = 0; i < parts.length - 1; i += 1) {
+          const part = parts[i];
+          const child = cursor[part];
+          cursor[part] = child && typeof child === 'object' && !Array.isArray(child) ? { ...child } : {};
+          cursor = cursor[part];
+        }
+        cursor[parts[parts.length - 1]] = value;
+      }
+      return next;
     });
   }
   if (op === '$group') {

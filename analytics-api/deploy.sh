@@ -34,7 +34,7 @@ DEPLOY_ARGS=(
 )
 
 if [[ -n "${MONGODB_URI_SECRET:-analytics-mongodb-uri}" ]]; then
-  DEPLOY_ARGS+=(--set-secrets "MONGODB_URI=${MONGODB_URI_SECRET:-analytics-mongodb-uri}:latest")
+  DEPLOY_ARGS+=(--set-secrets "MONGODB_URI=${MONGODB_URI_SECRET:-analytics-mongodb-uri}:latest,JWT_SECRET=${JWT_SECRET_NAME:-JWT_SECRET}:latest")
 fi
 
 gcloud "${DEPLOY_ARGS[@]}"

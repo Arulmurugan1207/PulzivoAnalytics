@@ -28,6 +28,16 @@ const { loadExclusionRules, exclusionMatch } = require('./owner-exclusion');
 const { CRAWLER_UA_PATTERN } = require('./bots');
 const { registerGoalRoutes } = require('./goals');
 const { loadImprovements } = require('./improve');
+const { maskEvent, maskResponse, maskAddress, safeLogValue } = require('./mask-secrets');
+const { requireDashboardLogin } = require('./dashboard-auth');
+
+const RAW_EVENT_ROUTES = new Set([
+  '/analytics/event-history',
+  '/analytics/session-events',
+  '/analytics/users/:userId/events',
+  '/analytics/funnel-events/:stepEvent',
+  '/analytics/realtime-events',
+]);
 
 /** Report-time filter: hide owner-excluded rows without deleting them. */
 function withExclusion(col, exclusion) {
@@ -105,7 +115,8 @@ async function findEvents(col, filter, options = {}) {
   if (options.sort) cursor = cursor.sort(options.sort);
   if (options.skip) cursor = cursor.skip(options.skip);
   if (options.limit) cursor = cursor.limit(options.limit);
-  return cursor.toArray();
+  const rows = await cursor.toArray();
+  return rows.map((doc) => maskEvent(doc));
 }
 
 function sortByTime(docs) {
@@ -463,6 +474,11 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
       const apiKey = requireApiKey(req, res);
       if (!apiKey) return;
       const route = req.route && req.route.path;
+      if (RAW_EVENT_ROUTES.has(route)) {
+        const login = await requireDashboardLogin(req, res, db, apiKey);
+        if (!login) return;
+        req.dashboardUser = login;
+      }
       if (cache.ttlMs > 0 && req.method === 'GET' && CACHED_REPORTS.has(route)) {
         const key = cache.key(req);
         const hit = cache.get(key);
@@ -474,17 +490,21 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
         res.set('X-Report-Cache', 'miss');
         const json = res.json.bind(res);
         res.json = (body) => {
-          if (res.statusCode === 200) cache.set(key, body);
-          return json(body);
+          const masked = maskResponse(body);
+          if (res.statusCode === 200) cache.set(key, masked);
+          return json(masked);
         };
+      } else {
+        const json = res.json.bind(res);
+        res.json = (body) => json(maskResponse(body));
       }
       const rawCol = db.collection(process.env.EVENTS_COLLECTION || 'events');
       const rules = await loadExclusionRules(db, apiKey, { keysCollection: process.env.API_KEYS_COLLECTION || 'api_keys' });
       const col = reportScope(rawCol, exclusionMatch(rules));
       await handler(req, res, apiKey, col);
     } catch (err) {
-      console.error('[analytics-api] metrics failed', req.method, req.path, err);
-      return res.status(500).json({ error: err.message || 'metrics failed' });
+      console.error('[analytics-api] metrics failed', req.method, req.path, safeLogValue(err));
+      return res.status(500).json({ error: 'metrics failed' });
     }
   };
 

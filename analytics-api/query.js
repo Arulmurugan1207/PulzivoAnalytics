@@ -173,8 +173,10 @@ function eventTime(doc) {
 }
 
 function eventPage(doc) {
+  const { maskAddress } = require('./mask-secrets');
   const page = doc?.page || doc?.data?.page || '/';
-  return typeof page === 'string' && page.trim() ? page : '/';
+  if (typeof page !== 'string' || !page.trim()) return '/';
+  return maskAddress(page);
 }
 
 function timezoneOf(doc) {
@@ -520,20 +522,22 @@ function hostnameOf(url) {
 }
 
 function formatHistoryEvent(doc) {
-  const data = doc.data && typeof doc.data === 'object' ? doc.data : {};
-  const ts = eventTime(doc);
+  const { maskEvent, maskAddress } = require('./mask-secrets');
+  const masked = maskEvent(doc);
+  const data = masked.data && typeof masked.data === 'object' ? masked.data : {};
+  const ts = eventTime(masked);
   return {
-    id: doc._id != null ? String(doc._id) : `${doc.apiKey || ''}-${ts ? ts.getTime() : ''}-${doc.event_name || ''}`,
-    event_name: doc.event_name || 'unknown',
-    user_id: doc.user_id || data.user_id || null,
-    user_email: doc.user_email || data.user_email || null,
-    session_id: doc.session_id || data.session_id || null,
+    id: masked._id != null ? String(masked._id) : `${masked.apiKey || ''}-${ts ? ts.getTime() : ''}-${masked.event_name || ''}`,
+    event_name: masked.event_name || 'unknown',
+    user_id: masked.user_id || data.user_id || null,
+    user_email: masked.user_email || data.user_email || null,
+    session_id: masked.session_id || data.session_id || null,
     timestamp: ts ? ts.toISOString() : null,
-    page: eventPage(doc),
-    country: countryOf(doc),
-    countryCode: isoForCountry(countryOf(doc)),
-    flag: countryFlag(countryOf(doc)),
-    timezone: timezoneOf(doc),
+    page: eventPage(masked),
+    country: countryOf(masked),
+    countryCode: isoForCountry(countryOf(masked)),
+    flag: countryFlag(countryOf(masked)),
+    timezone: timezoneOf(masked),
     device: deviceLabel(data),
     data,
   };

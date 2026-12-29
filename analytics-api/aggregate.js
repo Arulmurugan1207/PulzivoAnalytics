@@ -22,6 +22,7 @@ const {
   classifySource,
 } = require('./query');
 const { countryNameForIso } = require('./geo');
+const { maskResponse, maskStringExpr } = require('./mask-secrets');
 
 const PAGE_VIEWS = [...PAGE_VIEW_EVENTS];
 const CONVERSIONS = [...CONVERSION_EVENTS];
@@ -30,9 +31,11 @@ const SYSTEM_NAMES = [...SYSTEM_EVENTS];
 
 async function aggregate(col, pipeline) {
   const cursor = col.aggregate(pipeline, { allowDiskUse: true });
-  if (cursor && typeof cursor.toArray === 'function') return cursor.toArray();
-  if (Array.isArray(cursor)) return cursor;
-  throw new Error('aggregate did not return a cursor');
+  const rows = cursor && typeof cursor.toArray === 'function'
+    ? await cursor.toArray()
+    : Array.isArray(cursor) ? cursor : null;
+  if (!rows) throw new Error('aggregate did not return a cursor');
+  return rows.map((row) => maskResponse(row));
 }
 
 function asString(expr) {
@@ -164,7 +167,7 @@ function pagePick(field) {
 }
 
 function pageExpr() {
-  return { $ifNull: [pagePick('$page'), { $ifNull: [pagePick('$data.page'), '/'] }] };
+  return maskStringExpr({ $ifNull: [pagePick('$page'), { $ifNull: [pagePick('$data.page'), '/'] }] });
 }
 
 function countryExpr() {
@@ -1871,8 +1874,8 @@ function insightsPipeline(match) {
     {
       $facet: {
         outbound: insightTop('outbound_click', str('$data.domain')),
-        downloads: insightTop('file_download', str('$data.url')),
-        notFound: insightTop('not_found', { $ifNull: ['$data.page', '$page'] }),
+        downloads: insightTop('file_download', maskStringExpr(str('$data.url'))),
+        notFound: insightTop('not_found', maskStringExpr({ $ifNull: ['$data.page', '$page'] })),
         searches: insightTop('site_search', { $toLower: { $ifNull: ['$data.term', ''] } }),
         goals: insightTop('goal', str('$data.goal'), 20),
         revenue: [
@@ -2032,7 +2035,7 @@ function shapeFrictionDetail(facet, kind, { limit = 50, recentPerRow = 5 } = {})
     const key = frictionKeyOf(id);
     const list = recent.get(key) || [];
     if (list.length < recentPerRow) {
-      list.push({ time: isoOrNull(doc._t), visitor: doc._uid || null, device: doc._device, browser: doc._browser, page: doc._page });
+      list.push({ time: isoOrNull(doc._t), visitor: null, device: doc._device, browser: doc._browser, page: doc._page });
       recent.set(key, list);
     }
   }

@@ -19,7 +19,7 @@ Live URL: `https://pulzivo-analytics-api-167308220305.us-east1.run.app`. Tracker
 | GET | `/analytics/metrics` | `200` overview KPIs for `apiKey` + date range |
 | GET | `/analytics/page-views` | `200` `{ trend, period }` |
 | GET | `/analytics/top-pages` | `200` paginated page-view ranks |
-| GET | `/analytics/event-history` | `200` `{ events, total, eventTypes, filterOptions }` |
+| GET | `/analytics/event-history` | `200` with a dashboard login; `401` without one |
 | GET | `/analytics/events-breakdown` | `200` event / click / custom breakdown |
 | GET | `/health` | `200` |
 
@@ -33,6 +33,8 @@ CORS allowlist (OPTIONS preflight and GET/POST on every `/analytics/*` route):
 - `http://localhost:4201` and `http://127.0.0.1:4201` (`ng serve`), plus any other `localhost` / `127.0.0.1` port
 
 `Access-Control-Allow-Origin` is the request origin when it is allowlisted. A missing `apiKey` is still `400` on metric reads. `CORS_ORIGINS` adds origins; it does not remove the list above.
+
+Ingest masks one-time secrets in stored page addresses (`/reset-password/[redacted]` and similar). Older rows are masked on read. Event history, session events, per-user events, funnel events, and realtime events also require the same dashboard JWT App Engine issues. Aggregate reports still accept the site key. `JWT_SECRET` must match App Engine. If it is unset, those raw-event routes fail closed.
 
 ## Deploy (GCP project `node-server-apis`)
 
@@ -55,7 +57,7 @@ gcloud run deploy pulzivo-analytics-api \
   --max-instances 5 \
   --cpu-boost \
   --set-env-vars "NODE_ENV=production,MONGODB_DB=analytics,API_KEYS_COLLECTION=api_keys,EVENTS_COLLECTION=events" \
-  --set-secrets "MONGODB_URI=analytics-mongodb-uri:latest"
+  --set-secrets "MONGODB_URI=analytics-mongodb-uri:latest,JWT_SECRET=JWT_SECRET:latest"
 ```
 
 Do **not** deploy this image over Cloud Run service `analytics` (the marketing SPA).
