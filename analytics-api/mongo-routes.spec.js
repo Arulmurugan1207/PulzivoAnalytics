@@ -1,0 +1,186 @@
+'use strict';
+
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { MongoClient, ObjectId } = require('mongodb');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { createApp } = require('./server');
+const { seedOwner } = require('./test-auth');
+const { REDACTED } = require('./mask-secrets');
+
+const KEY = 'PULZ-MONGO-MASK';
+const TOKEN_A = 'a1B2c3D4e5F6g7H8i9J0k1L2';
+const TOKEN_B = 'z9Y8x7W6v5U4t3S2r1Q0p9O8';
+
+let mongod;
+let client;
+let db;
+
+before(async () => {
+  mongod = await MongoMemoryServer.create();
+  client = new MongoClient(mongod.getUri());
+  await client.connect();
+  db = client.db('analytics');
+});
+
+after(async () => {
+  if (client) await client.close();
+  if (mongod) await mongod.stop();
+});
+
+async function withServer(fn) {
+  const app = createApp({ db, reportCacheTtlMs: 0 });
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    return await fn(`http://127.0.0.1:${server.address().port}`);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+async function resetEvents(docs) {
+  await db.collection('events').deleteMany({});
+  await db.collection('users').deleteMany({});
+  await db.collection('api_keys').deleteMany({});
+  if (docs.length) await db.collection('events').insertMany(docs);
+  return seedOwner(db, { apiKey: KEY });
+}
+
+function oldEvent(page, extra = {}) {
+  return {
+    _id: new ObjectId(),
+    event_name: extra.event_name || 'page_view',
+    apiKey: KEY,
+    user_id: extra.user_id || 'u1',
+    user_email: extra.user_email || 'person@example.test',
+    session_id: extra.session_id || 'sess-1',
+    page,
+    timestamp: new Date(),
+    data: {
+      page,
+      session_id: extra.session_id || 'sess-1',
+      user_id: extra.user_id || 'u1',
+      url: extra.url,
+      ...(extra.data || {}),
+    },
+  };
+}
+
+test('real Mongo masks old secret paths and keeps ObjectId event ids', async () => {
+  const auth = await resetEvents([
+    oldEvent(`/reset-password/${TOKEN_A}`),
+    oldEvent(`/reset-password/${TOKEN_B}`, { user_id: 'u2', session_id: 'sess-2' }),
+    oldEvent('/tournaments/abc', { user_id: 'u3', session_id: 'sess-3' }),
+  ]);
+
+  await withServer(async (url) => {
+    const top = await (await fetch(`${url}/analytics/top-pages?apiKey=${KEY}&limit=10`)).json();
+    const topBlob = JSON.stringify(top);
+    assert.equal(topBlob.includes(TOKEN_A), false, topBlob);
+    assert.equal(topBlob.includes(TOKEN_B), false, topBlob);
+    const reset = top.pages.find((row) => row.path === `/reset-password/${REDACTED}`);
+    assert.ok(reset, topBlob);
+    assert.equal(reset.views, 2);
+    assert.equal(top.total, 2);
+    assert.equal(top.totalPageViews, 3);
+    assert.ok(top.pages.some((row) => row.path === '/tournaments/abc'));
+
+    const denied = await fetch(`${url}/analytics/event-history?apiKey=${KEY}`);
+    assert.equal(denied.status, 401);
+
+    const history = await (await fetch(`${url}/analytics/event-history?apiKey=${KEY}&limit=10`, { headers: auth })).json();
+    const historyBlob = JSON.stringify(history);
+    assert.equal(historyBlob.includes(TOKEN_A), false, historyBlob);
+    assert.equal(history.events.length, 3);
+    for (const event of history.events) {
+      assert.match(event.id, /^[a-f0-9]{24}$/);
+    }
+    assert.ok(history.filterOptions.pages.includes(`/reset-password/${REDACTED}`));
+    assert.ok(history.filterOptions.pages.includes('/tournaments/abc'));
+
+    const search = await (await fetch(
+      `${url}/analytics/event-history?apiKey=${KEY}&search=${encodeURIComponent(TOKEN_A)}`,
+      { headers: auth },
+    )).json();
+    assert.equal(search.total, 0);
+    assert.equal(JSON.stringify(search).includes(TOKEN_A), false);
+
+    const filtered = await (await fetch(
+      `${url}/analytics/event-history?apiKey=${KEY}&pages=${encodeURIComponent(`/reset-password/${REDACTED}`)}`,
+      { headers: auth },
+    )).json();
+    assert.equal(filtered.total, 2);
+    assert.ok(filtered.events.every((event) => event.page === `/reset-password/${REDACTED}`));
+
+    const rawFilter = await (await fetch(
+      `${url}/analytics/event-history?apiKey=${KEY}&pages=${encodeURIComponent(`/reset-password/${TOKEN_A}`)}`,
+      { headers: auth },
+    )).json();
+    assert.equal(rawFilter.total, 0);
+
+    const session = await (await fetch(
+      `${url}/analytics/session-events?apiKey=${KEY}&sessionId=sess-1`,
+      { headers: auth },
+    )).json();
+    assert.equal(JSON.stringify(session).includes(TOKEN_A), false);
+    assert.equal(session.events[0].page, `/reset-password/${REDACTED}`);
+    assert.match(session.events[0].id, /^[a-f0-9]{24}$/);
+  });
+});
+
+test('real Mongo insights, page-stats, ingest, and realtime stay masked', async () => {
+  const auth = await resetEvents([
+    oldEvent(`/reset-password/${TOKEN_A}`),
+    oldEvent(`/reset-password/${TOKEN_B}`, { user_id: 'u2', session_id: 'sess-2' }),
+    oldEvent(`/reset-password/${TOKEN_A}`, { event_name: 'not_found' }),
+    oldEvent(`/reset-password/${TOKEN_B}`, { event_name: 'not_found', user_id: 'u2' }),
+    oldEvent('/missing', {
+      event_name: 'file_download',
+      url: `https://cdn.test/invite/${TOKEN_A}`,
+      data: { url: `https://cdn.test/invite/${TOKEN_A}` },
+    }),
+  ]);
+
+  await withServer(async (url) => {
+    const insights = await (await fetch(`${url}/analytics/insights?apiKey=${KEY}`)).json();
+    const insightBlob = JSON.stringify(insights);
+    assert.equal(insightBlob.includes(TOKEN_A), false, insightBlob);
+    assert.equal(insightBlob.includes(TOKEN_B), false, insightBlob);
+    const missing = insights.notFound.find((row) => row.page === `/reset-password/${REDACTED}`);
+    assert.ok(missing, insightBlob);
+    assert.equal(missing.count, 2);
+
+    const stats = await (await fetch(
+      `${url}/analytics/page-stats?apiKey=${KEY}&path=${encodeURIComponent(`/reset-password/${TOKEN_A}`)}`,
+    )).json();
+    assert.equal(JSON.stringify(stats).includes(TOKEN_A), false);
+    assert.equal(stats.path, `/reset-password/${REDACTED}`);
+    assert.equal(stats.totalPageViews, 2);
+
+    const ingest = await fetch(`${url}/analytics/log?apiKey=${KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify([{
+        event_name: 'page_view',
+        page: `/verify-email/${TOKEN_A}`,
+        data: { page: `/verify-email/${TOKEN_A}`, href: `https://site.test/invite/${TOKEN_B}` },
+      }]),
+    });
+    assert.equal(ingest.status, 200);
+    const stored = await db.collection('events').find({ page: `/verify-email/${REDACTED}` }).toArray();
+    assert.equal(stored.length, 1);
+    assert.ok(stored[0]._id instanceof ObjectId);
+    assert.equal(JSON.stringify(stored[0]).includes(TOKEN_A), false);
+
+    const realtime = await fetch(`${url}/analytics/realtime-events?apiKey=${KEY}`, { headers: auth });
+    assert.equal(realtime.status, 200);
+    const reader = realtime.body.getReader();
+    const { value } = await reader.read();
+    await reader.cancel();
+    const text = new TextDecoder().decode(value);
+    assert.equal(text.includes(TOKEN_A), false, text);
+    assert.equal(text.includes(TOKEN_B), false, text);
+  });
+});

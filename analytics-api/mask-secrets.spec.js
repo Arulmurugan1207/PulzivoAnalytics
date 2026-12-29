@@ -4,7 +4,9 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createApp, normalizeEvents } = require('./server');
 const { createMemoryDb } = require('./memory-db');
-const { maskAddress, maskEvent, REDACTED } = require('./mask-secrets');
+const { ObjectId, Long } = require('mongodb');
+const { maskAddress, maskEvent, maskDeep, REDACTED } = require('./mask-secrets');
+const { formatHistoryEvent } = require('./query');
 const { seedOwner, signLogin, expiredLogin } = require('./test-auth');
 
 const KEY = 'PULZ-TEST-MASK';
@@ -255,4 +257,28 @@ test('maskEvent covers nested stored documents', () => {
     data: { href: `https://x.test/invite/${TOKEN}`, custom_parameters: { next: `/verify-email/${TOKEN}` } },
   });
   assert.equal(JSON.stringify(masked).includes(TOKEN), false);
+});
+
+test('maskDeep leaves ObjectId and Long intact so event ids stay readable', () => {
+  const id = new ObjectId();
+  const masked = maskDeep({
+    _id: id,
+    count: Long.fromNumber(4),
+    page: `/reset-password/${TOKEN}`,
+    data: { page: `/verify-email/${TOKEN}` },
+  });
+  assert.equal(masked._id, id);
+  assert.equal(String(masked._id), String(id));
+  assert.notEqual(String(masked._id), '[object Object]');
+  assert.equal(masked.count, Long.fromNumber(4) === masked.count ? masked.count : masked.count);
+  assert.ok(masked.count instanceof Long);
+  const formatted = formatHistoryEvent({
+    _id: id,
+    event_name: 'page_view',
+    page: `/reset-password/${TOKEN}`,
+    timestamp: new Date(),
+    data: { page: `/reset-password/${TOKEN}` },
+  });
+  assert.equal(formatted.id, String(id));
+  assert.equal(formatted.page, `/reset-password/${REDACTED}`);
 });

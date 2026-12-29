@@ -18,6 +18,21 @@ test('deploy.sh uses prod sizing flags', () => {
   }
 });
 
+test('deploy.sh updates env vars and secrets without replacing the live lists', () => {
+  assert.match(sh, /--update-env-vars "NODE_ENV=production,MONGODB_DB=analytics,API_KEYS_COLLECTION=api_keys,EVENTS_COLLECTION=events"/);
+  assert.match(sh, /--update-secrets /);
+  assert.doesNotMatch(sh, /--set-env-vars/);
+  assert.doesNotMatch(sh, /--set-secrets/);
+  assert.doesNotMatch(sh, /EXCLUDED_EMAILS=/);
+  assert.doesNotMatch(sh, /EXCLUDED_USER_IDS=/);
+});
+
+test('deploy.sh stops when JWT_SECRET is missing from Secret Manager', () => {
+  assert.match(sh, /gcloud secrets describe "\$\{JWT_SECRET_NAME\}"/);
+  assert.match(sh, /Refusing to deploy/);
+  assert.match(sh, /exit 1/);
+});
+
 test('deploy.sh refuses the SPA service named analytics', () => {
   assert.match(sh, /"\$\{SERVICE\}" == "analytics"/);
   assert.match(sh, /exit 1/);

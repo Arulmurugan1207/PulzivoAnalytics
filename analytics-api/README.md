@@ -56,8 +56,8 @@ gcloud run deploy pulzivo-analytics-api \
   --min-instances 1 \
   --max-instances 5 \
   --cpu-boost \
-  --set-env-vars "NODE_ENV=production,MONGODB_DB=analytics,API_KEYS_COLLECTION=api_keys,EVENTS_COLLECTION=events" \
-  --set-secrets "MONGODB_URI=analytics-mongodb-uri:latest,JWT_SECRET=JWT_SECRET:latest"
+  --update-env-vars "NODE_ENV=production,MONGODB_DB=analytics,API_KEYS_COLLECTION=api_keys,EVENTS_COLLECTION=events" \
+  --update-secrets "MONGODB_URI=analytics-mongodb-uri:latest,JWT_SECRET=JWT_SECRET:latest"
 ```
 
 Do **not** deploy this image over Cloud Run service `analytics` (the marketing SPA).
@@ -65,6 +65,10 @@ Do **not** deploy this image over Cloud Run service `analytics` (the marketing S
 On startup the API calls `createIndex` for `{ apiKey: 1, timestamp: 1 }` (plus event name, createdAt, receivedAt, and session_id companions). Index creation does not update or delete event documents. Dashboard routes aggregate in Mongo; they no longer pull every matching event into Node.
 
 CORS origins default in `server.js`. Extra origins can be added with `CORS_ORIGINS` (gcloud `^@^` delimiter). That variable does not remove `pulzivo.com` or localhost.
+
+Use `--update-env-vars` and `--update-secrets`. `--set-env-vars` replaces the whole environment list and would drop live names such as `EXCLUDED_EMAILS` and `EXCLUDED_USER_IDS`.
+
+`JWT_SECRET` is not in Secret Manager for this project yet. After the owner approves, create that secret with App Engine's existing analytics JWT value and grant the Cloud Run service account access. Do not invent a new signing value. `deploy.sh` stops if the secret is missing.
 
 `MONGODB_URI` must be the **same prod Mongo** used by App Engine service `analytics` (database `analytics`). Create the Secret Manager secret if it does not exist:
 

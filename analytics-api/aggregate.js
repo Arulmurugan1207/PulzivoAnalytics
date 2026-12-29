@@ -22,7 +22,7 @@ const {
   classifySource,
 } = require('./query');
 const { countryNameForIso } = require('./geo');
-const { maskResponse, maskStringExpr } = require('./mask-secrets');
+const { maskResponse } = require('./mask-secrets');
 
 const PAGE_VIEWS = [...PAGE_VIEW_EVENTS];
 const CONVERSIONS = [...CONVERSION_EVENTS];
@@ -167,7 +167,7 @@ function pagePick(field) {
 }
 
 function pageExpr() {
-  return maskStringExpr({ $ifNull: [pagePick('$page'), { $ifNull: [pagePick('$data.page'), '/'] }] });
+  return { $ifNull: [pagePick('$page'), { $ifNull: [pagePick('$data.page'), '/'] }] };
 }
 
 function countryExpr() {
@@ -1874,8 +1874,8 @@ function insightsPipeline(match) {
     {
       $facet: {
         outbound: insightTop('outbound_click', str('$data.domain')),
-        downloads: insightTop('file_download', maskStringExpr(str('$data.url'))),
-        notFound: insightTop('not_found', maskStringExpr({ $ifNull: ['$data.page', '$page'] })),
+        downloads: insightTop('file_download', str('$data.url')),
+        notFound: insightTop('not_found', { $ifNull: ['$data.page', '$page'] }),
         searches: insightTop('site_search', { $toLower: { $ifNull: ['$data.term', ''] } }),
         goals: insightTop('goal', str('$data.goal'), 20),
         revenue: [

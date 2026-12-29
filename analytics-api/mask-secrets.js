@@ -224,6 +224,13 @@ function maskAddress(value) {
   return current;
 }
 
+function isPlainObject(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  if (value instanceof Date) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 function maskDeep(value, keyHint = '') {
   if (value == null) return value;
   if (typeof value === 'string') {
@@ -236,15 +243,13 @@ function maskDeep(value, keyHint = '') {
     return value;
   }
   if (Array.isArray(value)) return value.map((item) => maskDeep(item, keyHint));
-  if (typeof value === 'object') {
-    if (value instanceof Date) return value;
-    const out = Array.isArray(value) ? [] : {};
-    for (const [key, child] of Object.entries(value)) {
-      out[key] = maskDeep(child, key);
-    }
-    return out;
+  // Leave ObjectId, Long, Decimal128, Binary, Date, and other BSON values intact.
+  if (!isPlainObject(value)) return value;
+  const out = {};
+  for (const [key, child] of Object.entries(value)) {
+    out[key] = maskDeep(child, key);
   }
-  return value;
+  return out;
 }
 
 function maskEvent(doc) {
@@ -259,63 +264,52 @@ function maskResponse(body) {
   return maskDeep(body);
 }
 
-function maskStringExpr(expr) {
-  return {
-    $cond: [
-      { $eq: [{ $type: expr }, 'string'] },
-      {
-        $regexReplace: {
-          input: {
-            $regexReplace: {
-              input: expr,
-              regex: SECRET_PATH_RE.source,
-              replacement: `$1$2${REDACTED}`,
-              options: 'i',
-            },
-          },
-          regex: '(^|[/?#]|%2F|%2f)(?=[A-Za-z0-9_-]{20,}(?:[/?#]|$))(?=[A-Za-z0-9_-]*[A-Za-z])(?=[A-Za-z0-9_-]*\\d)[A-Za-z0-9_-]+',
-          replacement: `$1${REDACTED}`,
-        },
-      },
-      expr,
-    ],
-  };
+function mergeCountRows(rows, key) {
+  const map = new Map();
+  for (const row of rows || []) {
+    const label = maskAddress(String(row[key] ?? ''));
+    if (!label) continue;
+    const prev = map.get(label) || { ...row, [key]: label, count: 0 };
+    prev.count += Number(row.count) || 0;
+    map.set(label, prev);
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || String(a[key]).localeCompare(String(b[key])));
 }
 
-const PIPELINE_ADDRESS_FIELDS = [
-  'page',
-  'data.page',
-  'data.path',
-  'data.route',
-  'data.location',
-  'data.href',
-  'data.url',
-  'data.referrer',
-  'data.referrer_url',
-  'data.referrerUrl',
-  'data.landing',
-  'data.landing_page',
-  'data.landingPage',
-  'data.previous',
-  'data.previousUrl',
-  'data.previous_url',
-  'data.document_url',
-  'data.documentUrl',
-  'data.exit_page',
-  'data.exitPage',
-  'data.page_title',
-  'data.title',
-  'data.attribution.referrer',
-  'data.attribution.landing_page',
-  'data.utm_attribution.landing_page',
-];
-
-function maskPipelineStages() {
-  const fields = {};
-  for (const path of PIPELINE_ADDRESS_FIELDS) {
-    fields[path] = maskStringExpr(`$${path}`);
+function mergeTopPageRows(rows) {
+  const map = new Map();
+  for (const row of rows || []) {
+    const path = maskAddress(String(row._id || '/')) || '/';
+    const prev = map.get(path);
+    if (!prev) {
+      map.set(path, {
+        ...row,
+        _id: path,
+        tt: typeof row.tt === 'string' ? maskAddress(row.tt) : row.tt,
+      });
+      continue;
+    }
+    prev.views += row.views || 0;
+    prev.scrollSum += row.scrollSum || 0;
+    prev.scrollN += row.scrollN || 0;
+    prev.timeSum += row.timeSum || 0;
+    prev.timeN += row.timeN || 0;
+    if (row.tt && (!prev.tt || String(row.tt) > String(prev.tt))) prev.tt = maskAddress(String(row.tt));
   }
-  return [{ $addFields: fields }];
+  return [...map.values()].sort((a, b) => b.views - a.views || String(a._id).localeCompare(String(b._id)));
+}
+
+function historyRowMatches(row, query = {}) {
+  const pages = String(query.pages || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const search = String(query.search || '').trim().toLowerCase();
+  const page = maskAddress(String(row.page || row._page || ''));
+  if (pages.length && !pages.includes(page)) return false;
+  if (!search) return true;
+  // Search the masked address, never the stored token.
+  const hay = [row.event_name, page, row.user_id, row.country, row.session_id, row._country, row._device]
+    .map((value) => String(value || '').toLowerCase())
+    .join(' ');
+  return hay.includes(search);
 }
 
 function safeLogValue(value) {
@@ -340,8 +334,10 @@ module.exports = {
   maskDeep,
   maskEvent,
   maskResponse,
-  maskPipelineStages,
-  maskStringExpr,
   isGenericSecretSegment,
+  isPlainObject,
+  mergeCountRows,
+  mergeTopPageRows,
+  historyRowMatches,
   safeLogValue,
 };

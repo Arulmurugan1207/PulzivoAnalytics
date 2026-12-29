@@ -28,7 +28,7 @@ const { loadExclusionRules, exclusionMatch } = require('./owner-exclusion');
 const { CRAWLER_UA_PATTERN } = require('./bots');
 const { registerGoalRoutes } = require('./goals');
 const { loadImprovements } = require('./improve');
-const { maskEvent, maskResponse, maskAddress, safeLogValue } = require('./mask-secrets');
+const { maskEvent, maskResponse, maskAddress, safeLogValue, mergeTopPageRows, mergeCountRows, historyRowMatches } = require('./mask-secrets');
 const { requireDashboardLogin } = require('./dashboard-auth');
 
 const RAW_EVENT_ROUTES = new Set([
@@ -554,9 +554,9 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
   app.get('/analytics/top-pages', guarded(async (req, res, apiKey, col) => {
     const page = clampInt(req.query.page, 1, 1, 10000);
     const limit = clampInt(req.query.limit, 10, 1, 100);
-    const rows = await aggregate(col, topPagesPipeline(
+    const rows = mergeTopPageRows(await aggregate(col, topPagesPipeline(
       composeMatch(apiKey, req, { event_name: { $in: [...PAGE_VIEW_EVENTS, ...ENGAGEMENT_EVENTS] } }),
-    ));
+    )));
     return res.json(shapeTopPages(rows, page, limit));
   }));
 
@@ -687,7 +687,10 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
   // Outbound clicks, downloads, 404s, site search, goals, revenue, languages, screen sizes.
   app.get('/analytics/insights', guarded(async (req, res, apiKey, col) => {
     const rows = await aggregate(col, insightsPipeline(composeMatch(apiKey, req)));
-    return res.json(shapeInsights(rows[0] || {}));
+    const shaped = shapeInsights(rows[0] || {});
+    shaped.downloads = mergeCountRows(shaped.downloads, 'url');
+    shaped.notFound = mergeCountRows(shaped.notFound, 'page');
+    return res.json(shaped);
   }));
 
   // "Improve your site": rules-only top fixes + improved items (all plans).
@@ -740,15 +743,43 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
     const page = clampInt(req.query.page, 1, 1, 100000);
     const limit = clampInt(req.query.limit, 50, 1, 200);
     const match = composeMatch(apiKey, req);
-    const clientMatch = historyClientMatch(req.query || {});
-    const [optionRows, pageRows, countRows] = await Promise.all([
-      aggregate(col, eventHistoryOptionsPipeline(match)),
-      aggregate(col, eventHistoryPagePipeline(match, { skip: (page - 1) * limit, limit, clientMatch })),
-      aggregate(col, eventHistoryCountPipeline(match, clientMatch)),
-    ]);
+    const query = req.query || {};
+    const needsMaskedFilter = Boolean(String(query.search || '').trim() || String(query.pages || '').trim());
+    const clientMatch = historyClientMatch({
+      ...query,
+      // Page and search filters run after masking so a stored token cannot be queried.
+      pages: '',
+      search: '',
+    });
+    const optionRows = await aggregate(col, eventHistoryOptionsPipeline(match));
+    let pageRows;
+    let total;
+    if (needsMaskedFilter) {
+      const allRows = await aggregate(col, eventHistoryPagePipeline(match, {
+        skip: 0,
+        limit: 100000,
+        clientMatch,
+      }));
+      const matched = allRows.filter((row) => historyRowMatches({
+        ...row,
+        page: maskAddress(row._page || row.page || ''),
+        user_id: row._uid,
+        session_id: row._sid,
+        country: row._country,
+      }, query));
+      total = matched.length;
+      pageRows = matched.slice((page - 1) * limit, page * limit);
+    } else {
+      const [rows, countRows] = await Promise.all([
+        aggregate(col, eventHistoryPagePipeline(match, { skip: (page - 1) * limit, limit, clientMatch })),
+        aggregate(col, eventHistoryCountPipeline(match, clientMatch)),
+      ]);
+      pageRows = rows;
+      total = countRows[0] ? countRows[0].n : 0;
+    }
     const facet = optionRows[0] || {};
-    const total = countRows[0] ? countRows[0].n : 0;
     const ids = (list) => (list || []).map((row) => row._id).filter((value) => value != null && value !== '');
+    const pages = [...new Set(ids(facet.pages).map((value) => maskAddress(String(value))))].sort();
     return res.json({
       events: await attachKnownEmails(col, apiKey, pageRows.map(formatHistoryEvent)),
       total,
@@ -757,7 +788,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
       filterOptions: {
         countries: ids(facet.countries).sort(),
         devices: ids(facet.devices).sort(),
-        pages: ids(facet.pages).sort(),
+        pages,
       },
     });
   }));

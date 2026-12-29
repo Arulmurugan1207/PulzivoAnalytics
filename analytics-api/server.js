@@ -339,26 +339,36 @@ function createApp(options = {}) {
       const usePrefix = matchRaw === 'exact' ? false : (wantsPrefix || isTournamentRoot);
       const matchMode = usePrefix ? 'prefix' : 'exact';
 
-      let pageFilter;
-      if (usePrefix) {
-        const prefixRegex = `^${escapeRegex(normalizedPath)}(?:/.*)?$`;
-        pageFilter = { 'data.page': { $regex: prefixRegex, $options: 'i' } };
-      } else {
-        const variants = Array.from(new Set([
-          normalizedPath,
-          `${normalizedPath}/`,
-          rawPath,
-          decodedPath,
-        ].map((p) => normalizePagePath(String(p || '').split('?')[0]))));
-        pageFilter = { 'data.page': { $in: variants } };
-      }
-
       const dateFilter = buildDateFilter(req);
       const apiKeyFilter = apiKey ? { apiKey } : {};
       const events = db.collection(eventsCollectionName());
+      const countMasked = async (eventName) => {
+        const base = { ...apiKeyFilter, event_name: eventName, ...dateFilter };
+        if (!String(normalizedPath).includes('[redacted]') && usePrefix) {
+          const prefixRegex = `^${escapeRegex(normalizedPath)}(?:/.*)?$`;
+          return events.countDocuments({ ...base, 'data.page': { $regex: prefixRegex, $options: 'i' } });
+        }
+        if (!String(normalizedPath).includes('[redacted]') && !usePrefix) {
+          return events.countDocuments({
+            ...base,
+            'data.page': { $in: [normalizedPath, `${normalizedPath}/`] },
+          });
+        }
+        const cursor = events.find(base, { projection: { page: 1, 'data.page': 1 } });
+        const rows = await cursor.toArray();
+        let count = 0;
+        for (const doc of rows) {
+          const page = maskAddress(normalizePagePath(String(doc.page || doc.data?.page || '').split('?')[0]));
+          const hit = usePrefix
+            ? page === normalizedPath || page.startsWith(`${normalizedPath}/`)
+            : page === normalizedPath || page === `${normalizedPath}/`;
+          if (hit) count += 1;
+        }
+        return count;
+      };
       const [totalPageViews, totalShares] = await Promise.all([
-        events.countDocuments({ ...apiKeyFilter, event_name: 'page_view', ...pageFilter, ...dateFilter }),
-        events.countDocuments({ ...apiKeyFilter, event_name: 'article_share', ...pageFilter, ...dateFilter }),
+        countMasked('page_view'),
+        countMasked('article_share'),
       ]);
 
       res.set('Cache-Control', 'no-store, no-cache, must-revalidate');

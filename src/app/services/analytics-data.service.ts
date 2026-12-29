@@ -502,29 +502,46 @@ export class AnalyticsDataService {
         return;
       }
 
-      const eventSource = new EventSource(`${this.baseUrl}/analytics/realtime-events?apiKey=${apiKey}`);
-      
-      eventSource.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          observer.next(data);
-        } catch (error) {
-          console.error('[Analytics] Error parsing SSE data:', error);
-        }
-      };
-      
-      eventSource.onerror = (error) => {
-        console.error('[Analytics] SSE connection error:', error);
-        eventSource.close();
-        observer.error(error);
-      };
+      const controller = new AbortController();
+      const token = typeof localStorage !== 'undefined' ? localStorage.getItem('authToken') : null;
+      const headers: Record<string, string> = { Accept: 'text/event-stream' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      console.log('[Analytics] SSE connection established to:', `${this.baseUrl}/analytics/realtime-events`);
-      
-      // Cleanup on unsubscribe
+      fetch(`${this.baseUrl}/analytics/realtime-events?apiKey=${apiKey}`, {
+        headers,
+        signal: controller.signal,
+      }).then(async (response) => {
+        if (!response.ok || !response.body) {
+          observer.error(new Error(`realtime events failed: ${response.status}`));
+          return;
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const chunks = buffer.split('\n\n');
+          buffer = chunks.pop() || '';
+          for (const chunk of chunks) {
+            const line = chunk.split('\n').find((entry) => entry.startsWith('data: '));
+            if (!line) continue;
+            try {
+              observer.next(JSON.parse(line.slice(6)));
+            } catch (error) {
+              console.error('[Analytics] Error parsing SSE data:', error);
+            }
+          }
+        }
+      }).catch((error) => {
+        if (error?.name === 'AbortError') return;
+        console.error('[Analytics] SSE connection error:', error);
+        observer.error(error);
+      });
+
       return () => {
-        console.log('[Analytics] Closing SSE connection');
-        eventSource.close();
+        controller.abort();
       };
     });
   }
