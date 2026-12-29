@@ -5,6 +5,7 @@
   border: 1px solid rgba(109, 40, 217, 0.18); background: #fff; border-radius: 999px; padding: 6px 12px; cursor: pointer; font-weight: 600;
 }
 .goals-range button.on, .goal-chip.on { background: linear-gradient(120deg, #6d28d9, #0d9488); color: #fff; border-color: transparent; }
+.goals-range-label { margin: -6px 0 12px; color: #475569; font-size: 13px; }
 .goals-add { margin-bottom: 12px; input, select { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; } input { min-width: 180px; } }
 .goal-x { padding: 4px 8px; }
 .goals-empty { color: #64748b; }

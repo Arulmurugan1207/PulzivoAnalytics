@@ -44,6 +44,11 @@ import {
 } from '../../../services/analytics-data.service';
 import { AnalyticsAPIService } from '../../../services/analytics-api.service';
 import { metricReadFailureMessage } from '../../../services/analytics-unreachable';
+import {
+  dashboardPresetRange,
+  formatDateRangeLabel,
+  normalizeCustomRange,
+} from '../../../utils/date-range';
 import { environment } from '../../../../environments/environment';
 import { ApiKeysService, ApiKey } from '../../../services/api-keys.service';
 import { AuthService } from '../../../services/auth.service';
@@ -2190,59 +2195,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
 
   // Date range picker
   private getPresetRange(key: string): Date[] {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const end = new Date();
-    end.setHours(23, 59, 59, 999);
-
-    switch (key) {
-      case 'today':
-        return [new Date(today), end];
-      case 'yesterday': {
-        const y = new Date(today);
-        y.setDate(y.getDate() - 1);
-        const ye = new Date(y);
-        ye.setHours(23, 59, 59, 999);
-        return [y, ye];
-      }
-      case 'thisWeek': {
-        const s = new Date(today);
-        const day = s.getDay(); // 0=Sun, 1=Mon...
-        s.setDate(s.getDate() - (day === 0 ? 6 : day - 1)); // Monday start
-        return [s, end];
-      }
-      case 'last7': {
-        const s = new Date(today);
-        s.setDate(s.getDate() - 6);
-        return [s, end];
-      }
-      case 'last30': {
-        const s = new Date(today);
-        s.setDate(s.getDate() - 29);
-        return [s, end];
-      }
-      case 'thisMonth':
-        return [new Date(today.getFullYear(), today.getMonth(), 1), end];
-      case 'lastMonth': {
-        const s = new Date(today.getFullYear(), today.getMonth() - 1, 1);
-        const e = new Date(today.getFullYear(), today.getMonth(), 0, 23, 59, 59, 999);
-        return [s, e];
-      }
-      case 'last3months': {
-        const s = new Date(today);
-        s.setMonth(s.getMonth() - 3);
-        return [s, end];
-      }
-      case 'thisYear':
-        return [new Date(today.getFullYear(), 0, 1), end];
-      case 'lastYear': {
-        const s = new Date(today.getFullYear() - 1, 0, 1);
-        const e = new Date(today.getFullYear() - 1, 11, 31, 23, 59, 59, 999);
-        return [s, e];
-      }
-      default:
-        return [new Date(today), end];
-    }
+    return dashboardPresetRange(key);
   }
 
   applyPreset(label: string): void {
@@ -2262,7 +2215,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
   onCalendarSelect(): void {
     this.activePreset = 'Custom Range';
     if (this.tempDateRange.length === 2 && this.tempDateRange[1]) {
-      this.dateRangeValue = [...this.tempDateRange];
+      this.dateRangeValue = normalizeCustomRange(this.tempDateRange[0], this.tempDateRange[1]);
     }
   }
 
@@ -2276,7 +2229,8 @@ export class DashboardOverview implements OnInit, OnDestroy {
 
   applyDateRange(): void {
     if (this.tempDateRange.length === 2 && this.tempDateRange[1]) {
-      this.dateRangeValue = [...this.tempDateRange];
+      this.dateRangeValue = normalizeCustomRange(this.tempDateRange[0], this.tempDateRange[1]);
+      this.tempDateRange = [...this.dateRangeValue];
       this.updateDateLabel();
       this.emitDateRange();
       this.datePopover.hide();
@@ -2299,12 +2253,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
     if (this.dateRangeValue.length === 2 && this.dateRangeValue[0] && this.dateRangeValue[1]) {
       const start = this.dateRangeValue[0];
       const end = this.dateRangeValue[1];
-      const sameYear = start.getFullYear() === end.getFullYear();
-      const startText = start.toLocaleDateString('en-US', sameYear
-        ? { month: 'short', day: 'numeric' }
-        : { month: 'short', day: 'numeric', year: 'numeric' });
-      const endText = end.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-      this.dateRangeLabel = `${startText} – ${endText}`;
+      this.dateRangeLabel = formatDateRangeLabel(start, end);
     }
   }
 
