@@ -214,6 +214,11 @@ export function goalsPresetKey(range: '7' | '30' | string): DatePresetKey {
   return range === '7' ? 'last7' : 'last30';
 }
 
+/** Quote a CSV field and escape embedded quotes by doubling them. */
+export function csvEscape(value: string): string {
+  return `"${String(value).replace(/"/g, '""')}"`;
+}
+
 export function rangeExportLines(
   start: Date,
   end: Date,
@@ -223,6 +228,6 @@ export function rangeExportLines(
     `Start date,${localCalendarDate(start)}`,
     `End date,${localCalendarDate(end)}`,
     `Time zone,${timeZone}`,
-    `Range,${formatDateRangeLabel(start, end, timeZone)}`,
+    `Range,${csvEscape(formatDateRangeLabel(start, end, timeZone))}`,
   ];
 }

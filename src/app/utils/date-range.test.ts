@@ -17,6 +17,7 @@ import {
   normalizeCustomRange,
   pagePresetRange,
   rangeExportLines,
+  csvEscape,
   startOfLocalDay,
   endOfLocalDay,
 } from './date-range.ts';
@@ -159,8 +160,55 @@ test('range labels and export lines include the exact dates and time zone', () =
     'Start date,2026-11-30',
     'End date,2026-12-29',
     'Time zone,America/New_York',
-    `Range,${label}`,
+    `Range,${csvEscape(label)}`,
   ]);
+});
+
+/** Parse one CSV record into fields, honoring quoted commas and doubled quotes. */
+function parseCsvLine(line: string): string[] {
+  const fields: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          current += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      fields.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  fields.push(current);
+  return fields;
+}
+
+test('CSV Range export line parses back into exactly two columns', () => {
+  const [start, end] = lastNCalendarDays(30, atLocal(2026, 12, 29, 12));
+  const label = formatDateRangeLabel(start, end, 'America/New_York');
+  assert.match(label, /,/);
+
+  const rangeLine = rangeExportLines(start, end, 'America/New_York').find((line) => line.startsWith('Range,'));
+  assert.ok(rangeLine);
+  const columns = parseCsvLine(rangeLine);
+  assert.equal(columns.length, 2);
+  assert.equal(columns[0], 'Range');
+  assert.equal(columns[1], label);
+
+  const quoted = csvEscape('Nov 30, 2026 "demo"');
+  assert.deepEqual(parseCsvLine(`Range,${quoted}`), ['Range', 'Nov 30, 2026 "demo"']);
 });
 
 test('events and goals preset names map onto the shared last-N keys', () => {
