@@ -6,7 +6,7 @@
  * Distinct from Cloud Run service `analytics` (Pulzivo marketing SPA).
  * Matches App Engine analytics-dot-node-server-apis /analytics/log behavior:
  *   OPTIONS -> 204 + CORS
- *   POST    -> 200 {"status":"ok"}
+ *   POST    -> 200 {"status":"ok"} after save; 503 when the save must be retried
  *   GET     -> 404
  */
 
@@ -15,11 +15,12 @@ const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { MongoClient } = require('mongodb');
-const { buildDateFilter, toDate, mergeUtmAttribution, withDerivedCountry } = require('./query');
-const { registerMetricRoutes } = require('./metrics');
-const { isCrawlerUserAgent, withCrawlerFlag, createRateGuard } = require('./bots');
-const { loadExclusionRules, isExcludedEvent } = require('./owner-exclusion');
+const { buildDateFilter, toDate, mergeUtmAttribution, withDerivedCountry, sanitizeIngestUrls, readEventId } = require('./query');
+const { registerMetricRoutes, reportScope } = require('./metrics');
+const { isCrawlerUserAgent, createRateGuard } = require('./bots');
+const { loadExclusionRules, isExcludedEvent, exclusionMatch } = require('./owner-exclusion');
 const { ensureEventIndexes } = require('./indexes');
+const { persistEvents, lookupStoredEventIds, idKey } = require('./ingest');
 const { ensureRollupIndexes } = require('./report-rollups');
 const { maskEvent, maskAddress, maskResponse, safeLogValue } = require('./mask-secrets');
 
@@ -294,9 +295,11 @@ function createApp(options = {}) {
       if (!apiKey) {
         return res.status(400).json({ error: 'apiKey query param required' });
       }
+      const rules = await loadExclusionRules(db, apiKey, { keysCollection: apiKeysCollectionName() });
+      const events = reportScope(db.collection(eventsCollectionName()), exclusionMatch(rules));
       const [totalPageViews, scriptCopied] = await Promise.all([
-        db.collection(eventsCollectionName()).countDocuments({ apiKey, event_name: 'page_view' }),
-        db.collection(eventsCollectionName()).countDocuments({ apiKey, event_name: 'script_copied' }),
+        events.countDocuments({ apiKey, event_name: 'page_view' }),
+        events.countDocuments({ apiKey, event_name: 'script_copied' }),
       ]);
       res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=60');
       return res.json({ totalPageViews, scriptCopied });
@@ -344,7 +347,8 @@ function createApp(options = {}) {
         return res.status(400).json({ error: 'apiKey query param required' });
       }
       const dateFilter = buildDateFilter(req);
-      const events = db.collection(eventsCollectionName());
+      const rules = await loadExclusionRules(db, apiKey, { keysCollection: apiKeysCollectionName() });
+      const events = reportScope(db.collection(eventsCollectionName()), exclusionMatch(rules));
       const secretPath = String(normalizedPath).includes('[redacted]');
       const readablePrefix = secretPath ? normalizedPath.split('[redacted]')[0] : normalizedPath;
       const countMasked = async (eventName) => {
@@ -395,22 +399,38 @@ function createApp(options = {}) {
   const persistIngest = async (req, res) => {
     const { kept: uaFree, dropped } = dropCrawlerEvents(normalizeEvents(req), req.get('user-agent'));
     if (dropped) console.log(`[analytics-api] dropped ${dropped} crawler event(s)`);
-    const { kept: botFree, dropped: flooded } = rateGuard(uaFree);
+    let storedIds = new Set();
+    if (db) {
+      try {
+        storedIds = await lookupStoredEventIds(db.collection(eventsCollectionName()), uaFree);
+      } catch (err) {
+        console.error('[analytics-api] stored event id lookup failed', safeLogValue(err));
+        return res.status(503).json({ status: 'error', retry: true, error: 'event store unavailable' });
+      }
+    }
+    const { fresh, replayed } = splitStoredRetries(uaFree, storedIds);
+    const { kept: botFree, dropped: flooded } = rateGuard(fresh);
     if (flooded) console.log(`[analytics-api] dropped ${flooded} event(s) over the per-visitor rate limit`);
-    const events = await dropExcludedEvents(db, botFree);
-    if (db && events.length) {
+    const events = await dropExcludedEvents(db, [...replayed, ...botFree]);
+    if (events.length) {
+      if (!db) {
+        return res.status(503).json({ status: 'error', retry: true, error: 'event store unavailable' });
+      }
       try {
         const now = new Date();
-        const docs = events.map(withDerivedCountry).map((event) => withCrawlerFlag(maskEvent({
+        const docs = events.map(withDerivedCountry).map((event) => maskEvent({
           ...event,
           receivedAt: now,
           createdAt: event.createdAt ? new Date(event.createdAt) : now,
-        })));
-        await db.collection(eventsCollectionName()).insertMany(docs, { ordered: false });
+        }));
+        await persistEvents(db, docs, storedIds);
       } catch (err) {
-        // Ingest stays 200 like AE analytics — do not fail the tracker on a write error.
         console.error('[analytics-api] event insert failed', safeLogValue(err));
+        return res.status(503).json({ status: 'error', retry: true, error: 'event save failed' });
       }
+    }
+    if (flooded) {
+      return res.status(429).json({ status: 'error', retry: true, error: 'rate limited' });
     }
     return res.status(200).json({ status: 'ok' });
   };
@@ -493,7 +513,7 @@ function normalizeEvents(req) {
         utm_term: event.utm_term,
       });
       if (Object.prototype.hasOwnProperty.call(data, 'text')) data.text = safeClickText(data.text);
-      return maskEvent({
+      const masked = maskEvent({
         event_name: event.event_name || event.eventType || event.name || 'unknown',
         user_id: event.user_id || event.userId || null,
         user_email: event.user_email || event.userEmail || null,
@@ -504,6 +524,9 @@ function normalizeEvents(req) {
         session_id: event.session_id || data.session_id || null,
         timestamp: toDate(event.timestamp || data.timestamp) || new Date(),
       });
+      const eventId = readEventId(event);
+      if (eventId) masked.event_id = eventId;
+      return sanitizeIngestUrls(masked);
     });
 }
 
@@ -531,6 +554,24 @@ async function dropExcludedEvents(db, events) {
   return kept;
 }
 
+/**
+ * A retry of an event_id that is already stored must not count again toward
+ * the per-visitor rate limit. New or unknown ids still count, so a client
+ * cannot get past the limit by inventing ids. Events with no id always count.
+ */
+function splitStoredRetries(events, storedIds) {
+  const list = Array.isArray(events) ? events : [];
+  const seen = storedIds instanceof Set ? storedIds : new Set();
+  if (!list.length || !seen.size) return { fresh: list, replayed: [] };
+  const fresh = [];
+  const replayed = [];
+  for (const event of list) {
+    if (event && event.event_id && seen.has(idKey(event))) replayed.push(event);
+    else fresh.push(event);
+  }
+  return { fresh, replayed };
+}
+
 function dropCrawlerEvents(events, requestUserAgent) {
   const list = Array.isArray(events) ? events : [];
   if (isCrawlerUserAgent(requestUserAgent)) return { kept: [], dropped: list.length };
@@ -541,7 +582,7 @@ function dropCrawlerEvents(events, requestUserAgent) {
 async function connectMongo() {
   const uri = mongoUri();
   if (!uri) {
-    console.warn('[analytics-api] No MONGODB_URI/MONGO_URI — ingest will ACK without persist');
+    console.warn('[analytics-api] No MONGODB_URI/MONGO_URI — ingest will return a retryable error');
     return { client: null, db: null };
   }
   const client = new MongoClient(uri, { maxPoolSize: 10, serverSelectionTimeoutMS: 8000 });
@@ -559,7 +600,7 @@ async function start() {
   try {
     ({ client, db } = await connectMongo());
   } catch (err) {
-    console.error('[analytics-api] Mongo connect failed; serving ingest without persist', safeLogValue(err));
+    console.error('[analytics-api] Mongo connect failed; ingest will return a retryable error', safeLogValue(err));
   }
   const app = createApp({ db });
   if (db) {
@@ -603,4 +644,5 @@ module.exports = {
   dropExcludedEvents,
   buildDateFilter,
   toDate,
+  persistEvents,
 };

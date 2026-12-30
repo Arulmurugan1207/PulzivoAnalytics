@@ -78,24 +78,45 @@ function matchOp(docVal, op) {
       const rx = op.$regex instanceof RegExp ? op.$regex : new RegExp(op.$regex, op.$options || '');
       return typeof docVal === 'string' && rx.test(docVal);
     }
+    let ok = true;
+    let matchedOp = false;
     if (Object.prototype.hasOwnProperty.call(op, '$in')) {
-      return (op.$in || []).some((v) => (v instanceof RegExp ? v.test(String(docVal ?? '')) : v === docVal));
+      matchedOp = true;
+      ok = ok && (op.$in || []).some((v) => (v instanceof RegExp ? v.test(String(docVal ?? '')) : v === docVal));
     }
     if (Object.prototype.hasOwnProperty.call(op, '$nin')) {
-      if (docVal == null || docVal === '') return !(op.$nin || []).includes(docVal);
-      return !(op.$nin || []).includes(docVal);
+      matchedOp = true;
+      ok = ok && !(op.$nin || []).includes(docVal);
     }
-    if (Object.prototype.hasOwnProperty.call(op, '$ne')) return docVal !== op.$ne;
+    if (Object.prototype.hasOwnProperty.call(op, '$ne')) {
+      matchedOp = true;
+      ok = ok && docVal !== op.$ne;
+    }
     if (Object.prototype.hasOwnProperty.call(op, '$exists')) {
-      return op.$exists ? docVal !== undefined : docVal === undefined;
+      matchedOp = true;
+      ok = ok && (op.$exists ? docVal !== undefined : docVal === undefined);
     }
-    let ok = true;
-    if (Object.prototype.hasOwnProperty.call(op, '$gte')) ok = ok && compareGte(docVal, op.$gte);
-    if (Object.prototype.hasOwnProperty.call(op, '$lte')) ok = ok && compareLte(docVal, op.$lte);
-    if (Object.prototype.hasOwnProperty.call(op, '$gt')) ok = ok && (toMs(docVal) ?? docVal) > (toMs(op.$gt) ?? op.$gt);
-    if (Object.prototype.hasOwnProperty.call(op, '$lt')) ok = ok && (toMs(docVal) ?? docVal) < (toMs(op.$lt) ?? op.$lt);
-    if (Object.prototype.hasOwnProperty.call(op, '$type')) ok = ok && mongoTypeMatches(docVal, op.$type);
-    return ok;
+    if (Object.prototype.hasOwnProperty.call(op, '$gte')) {
+      matchedOp = true;
+      ok = ok && compareGte(docVal, op.$gte);
+    }
+    if (Object.prototype.hasOwnProperty.call(op, '$lte')) {
+      matchedOp = true;
+      ok = ok && compareLte(docVal, op.$lte);
+    }
+    if (Object.prototype.hasOwnProperty.call(op, '$gt')) {
+      matchedOp = true;
+      ok = ok && (toMs(docVal) ?? docVal) > (toMs(op.$gt) ?? op.$gt);
+    }
+    if (Object.prototype.hasOwnProperty.call(op, '$lt')) {
+      matchedOp = true;
+      ok = ok && (toMs(docVal) ?? docVal) < (toMs(op.$lt) ?? op.$lt);
+    }
+    if (Object.prototype.hasOwnProperty.call(op, '$type')) {
+      matchedOp = true;
+      ok = ok && mongoTypeMatches(docVal, op.$type);
+    }
+    if (matchedOp) return ok;
   }
   return docVal === op;
 }

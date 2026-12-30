@@ -2752,6 +2752,8 @@ export class DashboardOverview implements OnInit, OnDestroy {
         return 'Another website linked here. The name on this row is that site.';
       case 'Social Media':
         return 'A social app, such as Facebook, WhatsApp, X, Instagram, LinkedIn, YouTube, Reddit, or TikTok.';
+      case 'AI Assistant':
+        return 'An AI assistant, such as ChatGPT, Perplexity, Claude, Gemini, or Copilot.';
       case 'Organic Search':
         return 'A search engine, without a paid tag.';
       case 'Paid Search':

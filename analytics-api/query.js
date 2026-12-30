@@ -8,7 +8,7 @@
 
 const PAGE_VIEW_EVENTS = ['page_view', 'page_views'];
 const CLICK_EVENTS = ['click', 'auto_click'];
-const CONVERSION_EVENTS = ['form_submit', 'signup_completed', 'goal', 'revenue'];
+const CONVERSION_EVENTS = ['form_submit', 'signup_completed', 'signup_complete', 'goal', 'revenue'];
 const SYSTEM_EVENTS = new Set([
   'page_view',
   'page_views',
@@ -444,6 +444,139 @@ function attributionHasSignal(attr) {
 }
 
 /** Copy extracted UTMs onto data.attribution without overwriting fields already set. */
+const INGEST_URL_FIELDS = [
+  'page',
+  'route',
+  'location',
+  'previousUrl',
+  'previous_url',
+  'document_url',
+  'documentUrl',
+  'url',
+  'href',
+  'referrer',
+  'referrer_url',
+  'landing_page',
+];
+
+const SITE_SEARCH_PARAMS = ['q', 's', 'query', 'search'];
+
+/**
+ * Drop query strings and fragments from a stored URL or path.
+ * Hash-router paths (#/route or #!/route) stay, without their own query.
+ */
+function stripQueryFromUrl(value) {
+  if (typeof value !== 'string' || !value) return value;
+  const hashRoute = (hash) => {
+    if (!hash || !/^#!?\//.test(hash)) return '';
+    return hash.split('?')[0];
+  };
+  try {
+    if (/^https?:\/\//i.test(value)) {
+      const parsed = new URL(value);
+      const youtube = youtubeWatchUrl(parsed);
+      if (youtube) return youtube;
+      return parsed.origin + parsed.pathname + hashRoute(parsed.hash);
+    }
+  } catch {
+    // Fall through to path handling.
+  }
+  const hashIdx = value.indexOf('#');
+  const before = hashIdx >= 0 ? value.slice(0, hashIdx) : value;
+  const hash = hashIdx >= 0 ? value.slice(hashIdx) : '';
+  return before.split('?')[0] + hashRoute(hash);
+}
+
+const YOUTUBE_WATCH_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+]);
+
+/** YouTube watch links keep only v=. Other hosts, including look-alikes, lose the query. */
+function youtubeWatchUrl(parsed) {
+  if (!parsed || !YOUTUBE_WATCH_HOSTS.has(String(parsed.hostname || '').toLowerCase())) return null;
+  if (parsed.pathname !== '/watch') return null;
+  const id = parsed.searchParams.get('v');
+  if (!id) return parsed.origin + '/watch';
+  return `${parsed.origin}/watch?v=${encodeURIComponent(id)}`;
+}
+
+function queryFromUrl(value) {
+  if (typeof value !== 'string' || !value.includes('?')) return '';
+  const q = value.indexOf('?');
+  let query = value.slice(q + 1);
+  const hash = query.indexOf('#');
+  if (hash !== -1) query = query.slice(0, hash);
+  return query;
+}
+
+function siteSearchFromUrl(value) {
+  const query = queryFromUrl(value);
+  if (!query) return null;
+  let params;
+  try {
+    params = new URLSearchParams(query);
+  } catch {
+    return null;
+  }
+  for (const key of SITE_SEARCH_PARAMS) {
+    const term = params.get(key);
+    if (term && String(term).trim()) {
+      return { term: String(term).trim().slice(0, 100), search_param: key };
+    }
+  }
+  return null;
+}
+
+function stripFields(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;
+  for (const key of INGEST_URL_FIELDS) {
+    if (typeof obj[key] === 'string') obj[key] = stripQueryFromUrl(obj[key]);
+  }
+  return obj;
+}
+
+/**
+ * After campaign fields are copied onto data.attribution, drop query strings
+ * from page, route, location, previous URL, document URL, referrer, and related
+ * URL fields. utm_* values stay on the event. Site-search terms stay on
+ * site_search events.
+ */
+function sanitizeIngestUrls(event) {
+  if (!event || typeof event !== 'object') return event;
+  const data = event.data && typeof event.data === 'object' && !Array.isArray(event.data)
+    ? event.data
+    : {};
+  if (event.event_name === 'site_search' && !String(data.term || '').trim()) {
+    const found = siteSearchFromUrl(data.page) || siteSearchFromUrl(event.page)
+      || siteSearchFromUrl(data.url) || siteSearchFromUrl(data.href);
+    if (found) {
+      data.term = found.term;
+      if (!data.search_param) data.search_param = found.search_param;
+      if (!data.label) data.label = found.term;
+    }
+  }
+  stripFields(data);
+  if (data.attribution && typeof data.attribution === 'object' && !Array.isArray(data.attribution)) {
+    stripFields(data.attribution);
+  }
+  if (typeof event.page === 'string') event.page = stripQueryFromUrl(event.page);
+  event.data = data;
+  return event;
+}
+
+function readEventId(event) {
+  if (!event || typeof event !== 'object') return null;
+  const data = event.data && typeof event.data === 'object' ? event.data : {};
+  const raw = event.event_id || event.eventId || data.event_id || data.eventId;
+  if (typeof raw !== 'string') return null;
+  const id = raw.trim();
+  if (!id || id.length > 64) return null;
+  return id;
+}
+
 function mergeUtmAttribution(data = {}, doc = {}) {
   const base = data && typeof data === 'object' && !Array.isArray(data) ? { ...data } : {};
   const utm = extractUtm(base, doc);
@@ -463,6 +596,58 @@ function mergeUtmAttribution(data = {}, doc = {}) {
   return base;
 }
 
+const { knownSourceName, canonicalSourceName, normalizeHost } = require('./sources');
+
+const SEARCH_NAMES = new Set(['Google', 'Bing', 'DuckDuckGo', 'Yahoo', 'Baidu', 'Brave Search']);
+const SOCIAL_NAMES = new Set(['YouTube', 'Instagram', 'Facebook', 'X', 'WhatsApp', 'LinkedIn', 'Reddit', 'TikTok', 'Pinterest', 'Snapchat', 'Telegram', 'Threads']);
+const AI_NAMES = new Set(['ChatGPT', 'Perplexity', 'Claude', 'Gemini', 'Copilot']);
+const SOCIAL_DOMAINS = [
+  'facebook.com', 'fb.com', 'fb.me',
+  'twitter.com', 'x.com', 't.co',
+  'instagram.com', 'linkedin.com', 'lnkd.in',
+  'reddit.com', 'redd.it',
+  'tiktok.com', 'youtube.com', 'youtu.be',
+  'whatsapp.com', 'wa.me',
+  'telegram.org', 't.me',
+  'snapchat.com', 'pinterest.com', 'pin.it',
+  'threads.net',
+];
+const AI_DOMAINS = [
+  'chatgpt.com', 'chat.openai.com', 'perplexity.ai', 'claude.ai',
+  'gemini.google.com', 'copilot.microsoft.com',
+];
+const SOCIAL_TOKENS = new Set([
+  'facebook', 'fb', 'instagram', 'ig', 'twitter', 'x', 'linkedin', 'reddit',
+  'tiktok', 'youtube', 'yt', 'whatsapp', 'wa', 'telegram', 'snapchat', 'pinterest', 'threads',
+]);
+const AI_TOKENS = new Set(['chatgpt', 'openai', 'perplexity', 'claude', 'gemini', 'copilot']);
+
+function hostOrSubdomain(host, domain) {
+  return host === domain || host.endsWith('.' + domain);
+}
+
+function matchesDomainList(value, domains, tokens) {
+  const raw = String(value || '').trim().toLowerCase();
+  if (!raw) return false;
+  if (tokens.has(raw)) return true;
+  const host = normalizeHost(raw);
+  if (!host) return false;
+  if (tokens.has(host)) return true;
+  return domains.some((domain) => hostOrSubdomain(host, domain));
+}
+
+function isAiAssistantSource(value) {
+  const known = knownSourceName(value);
+  if (AI_NAMES.has(known)) return true;
+  return matchesDomainList(value, AI_DOMAINS, AI_TOKENS);
+}
+
+function isSocialSource(value) {
+  const known = knownSourceName(value);
+  if (SOCIAL_NAMES.has(known)) return true;
+  return matchesDomainList(value, SOCIAL_DOMAINS, SOCIAL_TOKENS);
+}
+
 function classifySource(data = {}, doc = {}) {
   const payload = data && typeof data === 'object' ? data : {};
   const attr = payload.attribution && typeof payload.attribution === 'object' ? payload.attribution : {};
@@ -475,24 +660,31 @@ function classifySource(data = {}, doc = {}) {
   if (utmSource) {
     const s = String(utmSource).toLowerCase();
     const known = knownSourceName(s);
+    if (isAiAssistantSource(s)) return 'AI Assistant';
     if (SEARCH_NAMES.has(known) || /google|bing|duckduckgo|yahoo|baidu/.test(s)) {
       return utmMedium === 'cpc' ? 'Paid Search' : 'Organic Search';
     }
-    if (SOCIAL_NAMES.has(known) || SOCIAL_HOST.test(s)) return 'Social Media';
+    if (isSocialSource(s)) return 'Social Media';
     return 'Referral';
   }
   const ref = attr.referrer_domain || hostnameOf(attr.referrer || payload.referrer);
   if (!ref) return 'Direct';
+  if (isAiAssistantSource(ref)) return 'AI Assistant';
   if (/google|bing|duckduckgo|yahoo|baidu/.test(ref)) return 'Organic Search';
-  if (SOCIAL_HOST.test(ref)) return 'Social Media';
+  if (isSocialSource(ref)) return 'Social Media';
   return 'Referral';
 }
 
-const SEARCH_NAMES = new Set(['Google', 'Bing', 'DuckDuckGo', 'Yahoo', 'Baidu', 'Brave Search']);
-const SOCIAL_NAMES = new Set(['YouTube', 'Instagram', 'Facebook', 'X', 'WhatsApp', 'LinkedIn', 'Reddit', 'TikTok', 'Pinterest', 'Snapchat', 'Telegram', 'Threads']);
-const SOCIAL_HOST = /facebook|fb\.me|fb\.com|twitter|instagram|linkedin|reddit|tiktok|youtube|t\.co|x\.com|whatsapp|wa\.me|telegram|t\.me|snapchat|pinterest|threads\.net/;
+const FUNNEL_EVENT_ALIASES = {
+  signup_completed: ['signup_completed', 'signup_complete'],
+  signup_complete: ['signup_completed', 'signup_complete'],
+};
 
-const { knownSourceName, canonicalSourceName, normalizeHost } = require('./sources');
+function funnelEventNames(stepEvent) {
+  const name = String(stepEvent || '').trim();
+  if (isPageView(name)) return [...PAGE_VIEW_EVENTS];
+  return FUNNEL_EVENT_ALIASES[name] ? [...FUNNEL_EVENT_ALIASES[name]] : [name];
+}
 
 function namedReferrer(value) {
   return knownSourceName(value);
@@ -612,7 +804,11 @@ module.exports = {
   extractUtm,
   attributionHasSignal,
   mergeUtmAttribution,
+  stripQueryFromUrl,
+  sanitizeIngestUrls,
+  readEventId,
   classifySource,
+  funnelEventNames,
   referrerIdentity,
   hostnameOf,
   formatHistoryEvent,

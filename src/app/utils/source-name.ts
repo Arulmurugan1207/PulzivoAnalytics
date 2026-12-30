@@ -7,6 +7,7 @@
 
 export const HOST_RULES: Array<[RegExp, string]> = [
   [/(^|\.)youtube\.com$|^youtu\.be$|^com\.google\.android\.youtube$/, 'YouTube'],
+  [/(^|\.)gemini\.google\.com$/, 'Gemini'],
   [/(^|\.)google\.[a-z.]+$|^com\.google\.android\.(gm|googlequicksearchbox)$/, 'Google'],
   [/(^|\.)facebook\.com$|^fb\.com$|^fb\.me$|^com\.facebook\.(katana|orca)$/, 'Facebook'],
   [/(^|\.)instagram\.com$|^com\.instagram\.android$/, 'Instagram'],
@@ -25,6 +26,8 @@ export const HOST_RULES: Array<[RegExp, string]> = [
   [/(^|\.)search\.brave\.com$|^brave\.com$/, 'Brave Search'],
   [/(^|\.)chatgpt\.com$|^chat\.openai\.com$/, 'ChatGPT'],
   [/(^|\.)perplexity\.ai$/, 'Perplexity'],
+  [/(^|\.)claude\.ai$/, 'Claude'],
+  [/(^|\.)copilot\.microsoft\.com$/, 'Copilot'],
   [/(^|\.)baidu\.com$/, 'Baidu'],
   [/^news\.ycombinator\.com$/, 'Hacker News'],
   [/(^|\.)github\.com$/, 'GitHub'],
@@ -39,6 +42,7 @@ export const TOKEN_ALIASES: Record<string, string> = {
   whatsapp: 'WhatsApp', wa: 'WhatsApp',
   bing: 'Bing', yahoo: 'Yahoo', duckduckgo: 'DuckDuckGo', ddg: 'DuckDuckGo',
   brave: 'Brave Search', chatgpt: 'ChatGPT', openai: 'ChatGPT', perplexity: 'Perplexity',
+  claude: 'Claude', gemini: 'Gemini', copilot: 'Copilot',
   reddit: 'Reddit', linkedin: 'LinkedIn', tiktok: 'TikTok', pinterest: 'Pinterest',
   telegram: 'Telegram', threads: 'Threads', snapchat: 'Snapchat', baidu: 'Baidu',
   github: 'GitHub', copy: 'Copied link', 'copied-link': 'Copied link', copylink: 'Copied link',
