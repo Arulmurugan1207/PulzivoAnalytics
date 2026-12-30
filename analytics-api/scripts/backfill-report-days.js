@@ -10,6 +10,9 @@
 const { MongoClient } = require('mongodb');
 const { backfillReportDays, ensureRollupIndexes } = require('../report-rollups');
 const { ensureEventIndexes } = require('../indexes');
+const { ensureSnapshotIndexes, refreshSnapshots } = require('../report-snapshots');
+const { createApp } = require('../server');
+const crypto = require('crypto');
 
 function mongoUri() {
   return String(process.env.MONGODB_URI || process.env.MONGO_URI || '').trim();
@@ -35,9 +38,26 @@ async function main() {
     const db = client.db(dbName());
     await ensureEventIndexes(db);
     await ensureRollupIndexes(db);
+    await ensureSnapshotIndexes(db);
     const started = Date.now();
     const result = await backfillReportDays(db);
-    console.log(`sites=${result.sites} built=${result.built} days=${result.days} ms=${Date.now() - started}`);
+    const snapshotToken = crypto.randomBytes(16).toString('hex');
+    const app = createApp({ db, reportCacheTtlMs: 0, snapshotToken });
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    const { port } = server.address();
+    const warmed = await refreshSnapshots(db, {
+      force: true,
+      owner: `backfill-${process.pid}`,
+      compute: async ({ apiKey, path, query }) => {
+        const url = new URL(path, `http://127.0.0.1:${port}`);
+        for (const [key, value] of Object.entries(query || {})) url.searchParams.set(key, String(value));
+        url.searchParams.set('apiKey', apiKey);
+        await fetch(url, { headers: { 'X-Internal-Snapshot': snapshotToken, 'X-Snapshot-Refresh': '1' } });
+      },
+    });
+    await new Promise((resolve) => server.close(resolve));
+    console.log(`sites=${result.sites} built=${result.built} days=${result.days} snapshots=${warmed.refreshed} ms=${Date.now() - started}`);
   } finally {
     await client.close();
   }

@@ -329,6 +329,9 @@
       <h3>Event Stream</h3>
       @if (!loading.history) {
         <span class="total-badge">{{ historyTotal | number }} records</span>
+        @if (historySearchNote) {
+          <span class="total-badge">{{ historySearchNote }}</span>
+        }
       }
       @if (loading.history) {
         <p-progressSpinner [style]="{ width: '16px', height: '16px' }" strokeWidth="4"></p-progressSpinner>

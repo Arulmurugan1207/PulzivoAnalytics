@@ -220,6 +220,7 @@ export class DashboardEvents implements OnInit, OnDestroy {
   // History table
   historyEvents: HistoryEvent[] = [];
   historyTotal = 0;
+  historySearchNote = '';
   historyPage = 1;
   historyLimit = 50;
   historyPages = 1;
@@ -807,6 +808,7 @@ export class DashboardEvents implements OnInit, OnDestroy {
         this.historyEvents = data.events || [];
         this.historyTotal = data.total || 0;
         this.historyPages = data.pages || 1;
+        this.historySearchNote = data.searchNote || '';
         if (data.eventTypes?.length) {
           this.eventTypes = data.eventTypes;
         }

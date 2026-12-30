@@ -10,6 +10,7 @@
  *   GET     -> 404
  */
 
+const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -22,7 +23,9 @@ const { loadExclusionRules, isExcludedEvent, exclusionMatch } = require('./owner
 const { ensureEventIndexes } = require('./indexes');
 const { persistEvents, lookupStoredEventIds, idKey } = require('./ingest');
 const { ensureRollupIndexes } = require('./report-rollups');
+const { ensureSnapshotIndexes, startSnapshotRefresher } = require('./report-snapshots');
 const { maskEvent, maskAddress, maskResponse, safeLogValue } = require('./mask-secrets');
+const { withHistoryFields } = require('./history-fields');
 
 const DEFAULT_ORIGINS = [
   'https://tabletennistube.com',
@@ -144,6 +147,7 @@ async function resolveApiKeyFromRequest(db, req) {
 function createApp(options = {}) {
   const allowedOrigins = new Set(options.origins || parseOrigins(process.env.CORS_ORIGINS));
   const db = options.db || null;
+  const snapshotToken = options.snapshotToken || '';
 
   const app = express();
   // Cloud Run sits behind a single Google Frontend hop.
@@ -391,7 +395,7 @@ function createApp(options = {}) {
     }
   });
 
-  registerMetricRoutes(app, { db, reportCacheTtlMs: options.reportCacheTtlMs });
+  registerMetricRoutes(app, { db, reportCacheTtlMs: options.reportCacheTtlMs, snapshotToken });
 
   const rateGuard = createRateGuard({
     limit: Number.parseInt(process.env.VISITOR_EVENT_LIMIT_PER_MIN, 10) || 300,
@@ -418,11 +422,11 @@ function createApp(options = {}) {
       }
       try {
         const now = new Date();
-        const docs = events.map(withDerivedCountry).map((event) => maskEvent({
+        const docs = events.map(withDerivedCountry).map((event) => withHistoryFields(maskEvent({
           ...event,
           receivedAt: now,
           createdAt: event.createdAt ? new Date(event.createdAt) : now,
-        }));
+        })));
         await persistEvents(db, docs, storedIds);
       } catch (err) {
         console.error('[analytics-api] event insert failed', safeLogValue(err));
@@ -602,7 +606,8 @@ async function start() {
   } catch (err) {
     console.error('[analytics-api] Mongo connect failed; ingest will return a retryable error', safeLogValue(err));
   }
-  const app = createApp({ db });
+  const snapshotToken = crypto.randomBytes(16).toString('hex');
+  const app = createApp({ db, snapshotToken });
   if (db) {
     // Do not await: index builds must not hold the startup probe.
     // createIndex is idempotent and does not rewrite event documents.
@@ -612,10 +617,21 @@ async function start() {
     ensureRollupIndexes(db).catch((err) => {
       console.error('[analytics-api] ensure rollup indexes failed', safeLogValue(err));
     });
+    ensureSnapshotIndexes(db).catch((err) => {
+      console.error('[analytics-api] ensure snapshot indexes failed', safeLogValue(err));
+    });
   }
   const server = app.listen(port, host, () => {
     console.log(`[analytics-api] listening on ${host}:${port}`);
   });
+  if (db) {
+    startSnapshotRefresher(db, async ({ apiKey, path, query }) => {
+      const url = new URL(path, `http://127.0.0.1:${port}`);
+      for (const [key, value] of Object.entries(query || {})) url.searchParams.set(key, String(value));
+      if (!url.searchParams.get('apiKey')) url.searchParams.set('apiKey', apiKey);
+      await fetch(url, { headers: { 'X-Internal-Snapshot': snapshotToken, 'X-Snapshot-Refresh': '1' } });
+    });
+  }
   const shutdown = async () => {
     server.close();
     if (client) await client.close().catch(() => {});

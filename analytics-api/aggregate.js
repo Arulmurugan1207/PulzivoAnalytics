@@ -1335,6 +1335,33 @@ function eventHistoryOptionsPipeline(match) {
   ];
 }
 
+function eventHistoryStoredOptionsPipeline(match) {
+  return [
+    { $match: match },
+    {
+      $facet: {
+        eventTypes: [
+          { $group: { _id: '$event_name' } },
+          { $match: { _id: { $nin: [null, ''] } } },
+          { $sort: { _id: 1 } },
+        ],
+        countries: [
+          { $group: { _id: '$hist_country' } },
+          { $sort: { _id: 1 } },
+        ],
+        devices: [
+          { $group: { _id: '$hist_device' } },
+          { $sort: { _id: 1 } },
+        ],
+        pages: [
+          { $group: { _id: '$hist_page' } },
+          { $sort: { _id: 1 } },
+        ],
+      },
+    },
+  ];
+}
+
 function eventHistoryPagePipeline(match, { skip, limit, clientMatch }) {
   return [
     { $match: match },
@@ -2168,6 +2195,7 @@ module.exports = {
   changePct,
   shapeEventsBreakdown,
   eventHistoryOptionsPipeline,
+  eventHistoryStoredOptionsPipeline,
   eventHistoryPagePipeline,
   eventHistoryCountPipeline,
   historyClientMatch,
