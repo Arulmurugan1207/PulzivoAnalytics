@@ -358,7 +358,7 @@ export class AnalyticsAPIService {
     if (!selectedApiKey) return of({ events: [], customEvents: [], topClicks: [], summary: {}, totalEvents: 0 });
     
     return this.http.get(`${this.apiUrl}/analytics/events-breakdown?apiKey=${selectedApiKey}${this.buildDateParams(dateRange)}`).pipe(
-      catchError(() => of({ events: [], customEvents: [], topClicks: [], summary: {}, totalEvents: 0 }))
+      catchError((error: HttpErrorResponse) => this.failMetricRead(error))
     );
   }
 

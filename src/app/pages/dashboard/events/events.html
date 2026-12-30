@@ -487,11 +487,22 @@
                 </td>
               </tr>
             }
-            @if (historyEvents.length === 0) {
+            @if (loadError) {
+              <tr>
+                <td colspan="7" class="empty-row">
+                  <i class="pi pi-exclamation-circle" style="font-size:1.8rem;color:#b91c1c;display:block;margin-bottom:0.5rem"></i>
+                  {{ loadError }}
+                  @if (loadErrorSignIn) {
+                    <a routerLink="/login" class="uh-retry">Sign in</a>
+                  }
+                  <button type="button" class="uh-retry" (click)="retryLoad()">Try again</button>
+                </td>
+              </tr>
+            } @else if (historyEvents.length === 0) {
               <tr>
                 <td colspan="7" class="empty-row">
                   <i class="pi pi-inbox" style="font-size:1.8rem;color:#94a3b8;display:block;margin-bottom:0.5rem"></i>
-                  No events match your filters
+                  {{ eventsHistoryEmptyMessage(loadError) }}
                 </td>
               </tr>
             }

@@ -5,6 +5,7 @@ import { AnalyticsAPIService } from '../../../services/analytics-api.service';
 import { ApiKeysService } from '../../../services/api-keys.service';
 import { DemoService } from '../../../services/demo.service';
 import { dashboardPresetRange, formatDateRangeLabel, goalsPresetKey } from '../../../utils/date-range';
+import { dashboardReadError, readErrorStatus } from '../dashboard-read-error';
 
 export interface GoalDef {
   id: string;
@@ -140,9 +141,12 @@ export class DashboardGoals implements OnInit {
         this.loading = false;
         this.cdr.markForCheck();
       },
-      error: () => {
+      error: (err) => {
         this.report = null;
-        this.error = 'Couldn’t load this goal. Check the site and date range.';
+        const failure = dashboardReadError('Couldn’t load this goal.', readErrorStatus(err));
+        this.error = failure.signInAgain
+          ? failure.message
+          : 'Couldn’t load this goal. Check the site and date range.';
         this.loading = false;
         this.cdr.markForCheck();
       },
