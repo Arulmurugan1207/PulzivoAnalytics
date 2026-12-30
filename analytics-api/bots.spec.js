@@ -76,6 +76,27 @@ test('rate guard drops a visitor flooding events, not normal visitors', () => {
   assert.equal(guard([ev('a')]).kept.length, 1);
 });
 
+test('withCrawlerFlag uses userAgent then ua and leaves Cubot unflagged', () => {
+  const { withCrawlerFlag } = require('./bots');
+  assert.equal(withCrawlerFlag({ data: { userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' } }).is_crawler, true);
+  assert.equal(withCrawlerFlag({ data: { ua: 'Mozilla/5.0 (compatible; Googlebot/2.1)' } }).is_crawler, true);
+  assert.equal(withCrawlerFlag({ data: { userAgent: 'Mozilla/5.0 (Linux; Android 12; CUBOT P50) Chrome/120.0.0.0' } }).is_crawler, undefined);
+  assert.equal(withCrawlerFlag({ data: {} }).is_crawler, undefined);
+});
+
+test('backfill refuses to run without --confirm and does not print a URI', () => {
+  const { spawnSync } = require('node:child_process');
+  const script = path.join(__dirname, 'scripts', 'backfill-is-crawler.js');
+  const result = spawnSync(process.execPath, [script], {
+    encoding: 'utf8',
+    env: { ...process.env, MONGODB_URI: 'mongodb://user:secret@example.invalid:27017' },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /--confirm/);
+  assert.equal(`${result.stdout}${result.stderr}`.includes('secret'), false);
+  assert.equal(`${result.stdout}${result.stderr}`.includes('mongodb://'), false);
+});
+
 test('jsdom and Cypress user agents are treated as automation', () => {
   assert.equal(isCrawlerUserAgent('Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/22.1.0'), true);
   assert.equal(isCrawlerUserAgent('Mozilla/5.0 Chrome/120 Cypress/13.6.0 Electron/27'), true);

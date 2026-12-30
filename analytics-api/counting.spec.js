@@ -19,7 +19,7 @@ test('report counts skip crawler events that were already stored and keep a Cubo
   const now = Date.now();
   const docs = [
     { apiKey: KEY, event_name: 'page_view', user_id: 'human', session_id: 'h', timestamp: now, page: '/', data: { page: '/', userAgent: 'Mozilla/5.0 Chrome/120.0.0.0' } },
-    { apiKey: KEY, event_name: 'page_view', user_id: 'bot', session_id: 'b', timestamp: now, page: '/news', data: { page: '/news', userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' } },
+    { apiKey: KEY, event_name: 'page_view', user_id: 'bot', session_id: 'b', timestamp: now, page: '/news', is_crawler: true, data: { page: '/news', userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' } },
     { apiKey: KEY, event_name: 'page_view', user_id: 'phone', session_id: 'p', timestamp: now, page: '/m', data: { page: '/m', userAgent: 'Mozilla/5.0 (Linux; Android 12; CUBOT P50) Chrome/120.0.0.0' } },
     { apiKey: KEY, event_name: 'page_view', user_id: 'other', session_id: 'o', timestamp: now, page: '/', data: { page: '/' }, apiKey: 'OTHER-SITE' },
   ];
@@ -33,6 +33,19 @@ test('report counts skip crawler events that were already stored and keep a Cubo
     assert.equal(body.uniqueVisitors, 2);
   });
   assert.equal(docs.length, before);
+});
+
+test('missing is_crawler is counted, and a flagged crawler is not', async () => {
+  const now = Date.now();
+  const docs = [
+    { apiKey: KEY, event_name: 'page_view', user_id: 'legacy', session_id: 'l', timestamp: now, page: '/', data: { page: '/', userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' } },
+    { apiKey: KEY, event_name: 'page_view', user_id: 'flagged', session_id: 'f', timestamp: now, page: '/bot', is_crawler: true, data: { page: '/bot', userAgent: 'Mozilla/5.0 Chrome/120.0.0.0' } },
+    { apiKey: KEY, event_name: 'page_view', user_id: 'human', session_id: 'h', timestamp: now, page: '/ok', data: { page: '/ok' } },
+  ];
+  await withServer(createApp({ db: createMemoryDb({ events: docs }) }), async (url) => {
+    const body = await (await fetch(`${url}/analytics/metrics?apiKey=${KEY}`)).json();
+    assert.equal(body.totalPageViews, 2);
+  });
 });
 
 test('conversion and bounce are unavailable when the range has no visitors or sessions', async () => {

@@ -11,6 +11,8 @@
  * success. Any other write failure is retryable.
  */
 
+const { withCrawlerFlag } = require('./bots');
+
 const STORED_EVENT_ID_PROJECTION = { apiKey: 1, event_id: 1 };
 
 function eventsCollectionName() {
@@ -89,8 +91,9 @@ async function persistEvents(db, docs, knownIds) {
     fresh.push(doc);
   }
   if (!fresh.length) return { inserted: 0, skipped };
+  const flagged = fresh.map(withCrawlerFlag);
   try {
-    const result = await col.insertMany(fresh, { ordered: false });
+    const result = await col.insertMany(flagged, { ordered: false });
     return { inserted: result?.insertedCount ?? fresh.length, skipped };
   } catch (err) {
     if (isDuplicateKeyError(err)) {

@@ -799,7 +799,7 @@ test('ingest keeps short click text but drops email-like or number-only text', (
   assert.equal(events[3].data.text.length, 60);
 });
 
-test('report endpoints are cached for 60s per apiKey + query; /analytics/metrics is not', async () => {
+test('report endpoints are cached for 60s per apiKey + query, including metrics', async () => {
   const { createMemoryDb: mk } = require('./memory-db');
   const db = mk({ events: [{ event_name: 'page_view', apiKey: 'K', timestamp: Date.now(), data: { page: '/' } }] });
   const { server, url } = await listen(createApp({ db, reportCacheTtlMs: 60000 }));
@@ -813,7 +813,9 @@ test('report endpoints are cached for 60s per apiKey + query; /analytics/metrics
     const other = await fetch(`${url}/analytics/top-pages?apiKey=OTHER`);
     assert.equal(other.headers.get('x-report-cache'), 'miss');
     const m = await fetch(`${url}/analytics/metrics?apiKey=K`);
-    assert.equal(m.headers.get('x-report-cache'), null);
+    assert.equal(m.headers.get('x-report-cache'), 'miss');
+    const cachedMetrics = await fetch(`${url}/analytics/metrics?apiKey=K`);
+    assert.equal(cachedMetrics.headers.get('x-report-cache'), 'hit');
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

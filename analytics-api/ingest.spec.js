@@ -263,10 +263,10 @@ test('public counters skip crawlers and owner-excluded visitors', async () => {
     api_keys: [{ apiKey: key, ownerEmail: 'owner@site.test' }],
     events: [
       { apiKey: key, event_name: 'page_view', user_id: 'human', user_email: 'fan@example.com', timestamp: now, data: { page: '/', userAgent: BROWSER_UA } },
-      { apiKey: key, event_name: 'page_view', user_id: 'bot', timestamp: now, data: { page: '/', userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' } },
+      { apiKey: key, event_name: 'page_view', user_id: 'bot', timestamp: now, is_crawler: true, data: { page: '/', userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' } },
       { apiKey: key, event_name: 'page_view', user_id: 'owner', user_email: 'owner@site.test', timestamp: now, data: { page: '/', userAgent: BROWSER_UA } },
       { apiKey: key, event_name: 'script_copied', user_id: 'human', timestamp: now, data: { page: '/', userAgent: BROWSER_UA } },
-      { apiKey: key, event_name: 'script_copied', user_id: 'bot', timestamp: now, data: { page: '/', userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' } },
+      { apiKey: key, event_name: 'script_copied', user_id: 'bot', timestamp: now, is_crawler: true, data: { page: '/', userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' } },
     ],
   });
   await withServer(createApp({ db }), async (url) => {
@@ -464,6 +464,25 @@ test('a payload with no site key skips the event id lookup', async () => {
     });
     assert.equal(res.status, 200);
     assert.equal(finds, 0);
+  });
+});
+
+test('ingest flags crawlers after masking and a retry with the same event id stays one row', async () => {
+  const db = createMemoryDb({ events: [] });
+  const payload = [{
+    event_name: 'page_view',
+    event_id: 'crawl-1',
+    service: KEY,
+    data: { page: '/bot', ua: 'Mozilla/5.0 (compatible; Googlebot/2.1)' },
+  }];
+  await withServer(createApp({ db }), async (url) => {
+    assert.equal((await post(url, payload)).status, 200);
+    assert.equal((await post(url, payload)).status, 200);
+    const stored = await db.collection('events').find({}).toArray();
+    assert.equal(stored.length, 1);
+    assert.equal(stored[0].event_id, 'crawl-1');
+    assert.equal(stored[0].is_crawler, true);
+    assert.ok(stored[0].receivedAt);
   });
 });
 

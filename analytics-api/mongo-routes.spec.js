@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { MongoClient, ObjectId } = require('mongodb');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createApp } = require('./server');
-const { seedOwner } = require('./test-auth');
+const { seedOwner, signLogin, expiredLogin } = require('./test-auth');
 const { REDACTED } = require('./mask-secrets');
 
 const KEY = 'PULZ-MONGO-MASK';
@@ -151,7 +151,15 @@ test('event-history page queries stay limited to the requested page size', async
     collection(name) {
       const col = db.collection(name);
       return {
-        find: (...args) => col.find(...args),
+        find: (...args) => {
+          const cursor = col.find(...args);
+          const limit = cursor.limit.bind(cursor);
+          cursor.limit = (n) => {
+            limits.push(n);
+            return limit(n);
+          };
+          return cursor;
+        },
         findOne: (...args) => col.findOne(...args),
         countDocuments: (...args) => col.countDocuments(...args),
         insertMany: (...args) => col.insertMany(...args),
@@ -352,4 +360,211 @@ test('real Mongo insights, page-stats, ingest, and realtime stay masked', async 
     assert.equal(text.includes(TOKEN_A), false, text);
     assert.equal(text.includes(TOKEN_B), false, text);
   });
+});
+
+const OWNER_KEY = 'PULZ-AUTH-OWNER';
+const CUSTOMER_KEY = 'PULZ-AUTH-CUSTOMER';
+const OTHER_KEY = 'PULZ-AUTH-OTHER';
+const STRING_KEY = 'PULZ-AUTH-STRING';
+
+function rawAuthPaths(apiKey) {
+  return [
+    `/analytics/event-history?apiKey=${apiKey}`,
+    `/analytics/session-events?apiKey=${apiKey}&sessionId=sess-1`,
+    `/analytics/users/u1/events?apiKey=${apiKey}`,
+    `/analytics/funnel-events/page_view?apiKey=${apiKey}`,
+    `/analytics/realtime-events?apiKey=${apiKey}`,
+  ];
+}
+
+async function authStatus(url, headers) {
+  const res = await fetch(url, { headers });
+  if (res.body) {
+    try { await res.body.cancel(); } catch { /* realtime stream */ }
+  }
+  return res.status;
+}
+
+async function authJson(url, headers) {
+  const res = await fetch(url, { headers });
+  const text = await res.text();
+  let body = null;
+  try { body = JSON.parse(text); } catch { body = { raw: text }; }
+  return { status: res.status, body };
+}
+
+async function resetAuthFixtures() {
+  await db.collection('events').deleteMany({});
+  await db.collection('users').deleteMany({});
+  await db.collection('api_keys').deleteMany({});
+  await db.collection('events').insertMany([{
+    event_name: 'page_view',
+    apiKey: CUSTOMER_KEY,
+    user_id: 'u1',
+    session_id: 'sess-1',
+    page: '/',
+    timestamp: new Date(),
+    data: { page: '/', session_id: 'sess-1', user_id: 'u1' },
+  }]);
+}
+
+test('real Mongo dashboard login accepts ObjectId users and both api key userId shapes', async () => {
+  await resetAuthFixtures();
+  const ownerId = new ObjectId();
+  const customerId = new ObjectId();
+  const stringCustomerId = new ObjectId();
+  const otherId = new ObjectId();
+
+  const ownerAuth = await seedOwner(db, { apiKey: OWNER_KEY, userId: ownerId, role: 'owner' });
+  await seedOwner(db, { apiKey: CUSTOMER_KEY, userId: customerId, role: 'user' });
+  await seedOwner(db, {
+    apiKey: STRING_KEY,
+    userId: stringCustomerId,
+    role: 'user',
+    keyUserId: String(stringCustomerId),
+  });
+  await seedOwner(db, { apiKey: OTHER_KEY, userId: otherId, role: 'user' });
+
+  const storedOwner = await db.collection('users').findOne({ _id: ownerId });
+  assert.ok(storedOwner._id instanceof ObjectId);
+  const storedCustomerKey = await db.collection('api_keys').findOne({ apiKey: CUSTOMER_KEY });
+  assert.ok(storedCustomerKey.userId instanceof ObjectId);
+  const storedStringKey = await db.collection('api_keys').findOne({ apiKey: STRING_KEY });
+  assert.equal(typeof storedStringKey.userId, 'string');
+
+  const customerAuth = { Authorization: `Bearer ${signLogin({ userId: String(customerId) })}` };
+  const stringAuth = { Authorization: `Bearer ${signLogin({ userId: String(stringCustomerId) })}` };
+  const otherAuth = { Authorization: `Bearer ${signLogin({ userId: String(otherId) })}` };
+
+  await withServer(async (url) => {
+    for (const path of rawAuthPaths(CUSTOMER_KEY)) {
+      assert.equal(await authStatus(`${url}${path}`, ownerAuth), 200, `owner ${path}`);
+      assert.equal(await authStatus(`${url}${path}`, customerAuth), 200, `customer ${path}`);
+      assert.equal(
+        await authStatus(`${url}${path.replace(CUSTOMER_KEY, STRING_KEY)}`, stringAuth),
+        200,
+        `string key ${path}`,
+      );
+      const foreign = await authJson(`${url}${path}`, otherAuth);
+      assert.equal(foreign.status, 403, `foreign ${path}`);
+    }
+
+    const history = await fetch(`${url}/analytics/event-history?apiKey=${CUSTOMER_KEY}`, { headers: customerAuth });
+    assert.equal(history.status, 200);
+    const payload = await history.json();
+    assert.equal(payload.events.length, 1);
+  });
+});
+
+test('real Mongo dashboard login refuses missing, bad, expired, and deleted accounts', async () => {
+  await resetAuthFixtures();
+  const customerId = new ObjectId();
+  const deletedId = new ObjectId();
+  await seedOwner(db, { apiKey: CUSTOMER_KEY, userId: customerId, role: 'user' });
+  await db.collection('users').insertMany([{
+    _id: deletedId,
+    role: 'user',
+    email: 'deleted@example.test',
+    isDeleted: true,
+  }]);
+
+  await withServer(async (url) => {
+    const path = `${url}/analytics/event-history?apiKey=${CUSTOMER_KEY}`;
+
+    const missing = await authJson(path);
+    assert.equal(missing.status, 401);
+    assert.equal(missing.body.message, 'Authentication required');
+
+    const bad = await authJson(path, { Authorization: 'Bearer not-a-token' });
+    assert.equal(bad.status, 401);
+    assert.equal(bad.body.message, 'Authentication failed: invalid token');
+
+    const expired = await authJson(path, {
+      Authorization: `Bearer ${expiredLogin(String(customerId))}`,
+    });
+    assert.equal(expired.status, 401);
+    assert.equal(expired.body.message, 'Authentication failed: invalid token');
+
+    const unknownId = new ObjectId();
+    const unknown = await authJson(path, {
+      Authorization: `Bearer ${signLogin({ userId: String(unknownId) })}`,
+    });
+    assert.equal(unknown.status, 401);
+    assert.equal(unknown.body.message, 'Authentication failed: account not found');
+    assert.equal(JSON.stringify(unknown.body).includes(String(unknownId)), false);
+    assert.equal(JSON.stringify(unknown.body).includes('deleted@example.test'), false);
+
+    const deleted = await authJson(path, {
+      Authorization: `Bearer ${signLogin({ userId: String(deletedId) })}`,
+    });
+    assert.equal(deleted.status, 401);
+    assert.equal(JSON.stringify(deleted.body).includes('deleted@example.test'), false);
+    assert.equal(JSON.stringify(deleted.body).includes(String(deletedId)), false);
+  });
+});
+
+test('real Mongo crawler flag matches the old user-agent filter and ingest stores it', async () => {
+  const { isCrawlerUserAgent, eventUserAgent } = require('./bots');
+  const { backfillIsCrawler } = require('./scripts/backfill-is-crawler');
+  await db.collection('events').deleteMany({});
+  await db.collection('users').deleteMany({});
+  await db.collection('api_keys').deleteMany({});
+  const rows = [
+    { ua: 'Mozilla/5.0 (compatible; Googlebot/2.1)', field: 'userAgent' },
+    { ua: 'Mozilla/5.0 (Linux; Android 12; CUBOT P50) Chrome/120.0.0.0', field: 'userAgent' },
+    { ua: null, field: null },
+    { ua: 'Mozilla/5.0 Chrome/120.0.0.0', field: 'userAgent' },
+    { ua: 'Mozilla/5.0 (compatible; bingbot/2.0)', field: 'ua' },
+  ].map((row, index) => ({
+    apiKey: KEY,
+    event_name: 'page_view',
+    user_id: `u${index}`,
+    session_id: `s${index}`,
+    page: `/${index}`,
+    timestamp: new Date(),
+    data: {
+      page: `/${index}`,
+      ...(row.field ? { [row.field]: row.ua } : {}),
+    },
+  }));
+  await db.collection('events').insertMany(rows);
+
+  const oldKept = rows.filter((row) => !isCrawlerUserAgent(eventUserAgent(row))).length;
+  const first = await backfillIsCrawler(db.collection('events'), { batchSize: 2 });
+  assert.equal(first.matched, 2);
+  assert.equal(first.updated, 2);
+  const second = await backfillIsCrawler(db.collection('events'), { batchSize: 2 });
+  assert.equal(second.updated, 0);
+
+  const flagged = await db.collection('events').find({ is_crawler: true }).toArray();
+  assert.equal(flagged.length, 2);
+  for (const doc of flagged) {
+    assert.equal(doc.event_name, 'page_view');
+    assert.equal(Object.keys(doc).includes('page'), true);
+  }
+  const kept = await db.collection('events').countDocuments({ apiKey: KEY, is_crawler: { $ne: true } });
+  assert.equal(kept, oldKept);
+
+  await withServer(async (url) => {
+    const metrics = await (await fetch(`${url}/analytics/metrics?apiKey=${KEY}`)).json();
+    assert.equal(metrics.totalPageViews, oldKept);
+
+    const ingest = await fetch(`${url}/analytics/log?apiKey=${KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 Chrome/120.0.0.0' },
+      body: JSON.stringify([
+        { event_name: 'page_view', page: '/ua-bot', data: { page: '/ua-bot', ua: 'Mozilla/5.0 (compatible; Googlebot/2.1)' } },
+        { event_name: 'page_view', page: '/cubot', data: { page: '/cubot', userAgent: 'Mozilla/5.0 (Linux; Android 12; CUBOT P50) Chrome/120.0.0.0' } },
+        { event_name: 'page_view', page: '/human', data: { page: '/human', userAgent: 'Mozilla/5.0 Chrome/120.0.0.0' } },
+      ]),
+    });
+    assert.equal(ingest.status, 200);
+  });
+
+  const uaBot = await db.collection('events').findOne({ page: '/ua-bot' });
+  assert.equal(uaBot.is_crawler, true);
+  const cubot = await db.collection('events').findOne({ page: '/cubot' });
+  assert.equal(cubot.is_crawler, undefined);
+  const human = await db.collection('events').findOne({ page: '/human' });
+  assert.equal(human.is_crawler, undefined);
 });

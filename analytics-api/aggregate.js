@@ -1340,13 +1340,20 @@ function eventHistoryPagePipeline(match, { skip, limit, clientMatch }) {
     { $match: match },
     ...historyNormalizeStages(),
     historyFilterStage(clientMatch),
-    { $sort: { _t: -1 } },
+    { $sort: { _t: -1, _id: -1 } },
     { $skip: skip },
     { $limit: limit },
   ];
 }
 
 function eventHistoryCountPipeline(match, clientMatch) {
+  // Unfiltered totals do not need page, country, or search fields.
+  if (!clientMatch || !Object.keys(clientMatch).length) {
+    return [
+      { $match: match },
+      { $count: 'n' },
+    ];
+  }
   return [
     { $match: match },
     ...historyNormalizeStages(),
@@ -2128,6 +2135,10 @@ module.exports = {
   FORM_EVENTS,
   ERROR_EVENTS,
   aggregate,
+  normalizedFields,
+  derivedFields,
+  clickElementExpr,
+  firstPresentString,
   coreMetricsPipeline,
   shapeCoreMetrics,
   liveVisitorsPipeline,
@@ -2179,6 +2190,7 @@ module.exports = {
   sourceExpr,
   pageExpr,
   eventTimeExpr,
+  titleStampExpr,
   sessionIdExpr,
   userIdExpr,
   firstStringOr,
