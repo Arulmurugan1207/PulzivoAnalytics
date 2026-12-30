@@ -29,6 +29,32 @@ const { registerGoalRoutes } = require('./goals');
 const { loadImprovements } = require('./improve');
 const { maskEvent, maskResponse, maskAddress, safeLogValue, mergeTopPageRows, mergeCountRows } = require('./mask-secrets');
 const { requireDashboardLogin } = require('./dashboard-auth');
+const {
+  rollupsEnabled,
+  allTimeRequest,
+  loadAllTime,
+  metricsFacet,
+  breakdownFacet,
+  rankPages,
+} = require('./report-rollups');
+
+const nativeDateMemo = new Map();
+
+async function datesAreNative(col, apiKey) {
+  const hit = nativeDateMemo.get(apiKey);
+  if (hit && hit.expires > Date.now()) return hit.native;
+  const odd = await col.findOne({
+    apiKey,
+    $or: [
+      { timestamp: { $exists: true, $not: { $type: 'date' } } },
+      { createdAt: { $exists: true, $not: { $type: 'date' } } },
+      { receivedAt: { $exists: true, $not: { $type: 'date' } } },
+    ],
+  }, { projection: { _id: 1 } });
+  const native = !odd;
+  nativeDateMemo.set(apiKey, { native, expires: Date.now() + 60000 });
+  return native;
+}
 
 const RAW_EVENT_ROUTES = new Set([
   '/analytics/event-history',
@@ -44,6 +70,7 @@ function withExclusion(col, exclusion) {
   const scope = (filter) => (filter && Object.keys(filter).length ? { $and: [filter, exclusion] } : exclusion);
   return {
     find: (filter, ...rest) => col.find(scope(filter), ...rest),
+    findOne: (filter, ...rest) => col.findOne(scope(filter), ...rest),
     countDocuments: (filter, ...rest) => col.countDocuments(scope(filter), ...rest),
     // Aggregations: hide excluded rows before any other stage runs.
     aggregate: (pipeline = [], ...rest) => col.aggregate([{ $match: exclusion }, ...pipeline], ...rest),
@@ -420,15 +447,25 @@ const CACHED_REPORTS = new Set([
   '/analytics/attribution', '/analytics/cohort-retention', '/analytics/user-paths', '/analytics/error-tracking',
   '/analytics/rage-dead-clicks', '/analytics/improvements', '/analytics/friction-details',
   '/analytics/goal-conversion',
+  '/analytics/metrics',
+  '/analytics/event-history',
 ]);
 
 function createReportCache({ ttlMs, maxEntries = 300 } = {}) {
   const store = new Map();
   return {
     ttlMs,
-    key(req) {
+    key(req, plan) {
       const q = Object.keys(req.query || {}).sort().map((k) => `${k}=${JSON.stringify(req.query[k])}`).join('&');
-      return `${req.path}?${q}`;
+      const apiKey = String((req.query && (req.query.apiKey || req.query.apikey)) || '');
+      return `${apiKey}|${plan || 'none'}|${req.path}?${q}`;
+    },
+    ttlFor(req) {
+      const end = req.query && req.query.endDate ? new Date(req.query.endDate) : null;
+      const startToday = new Date();
+      startToday.setUTCHours(0, 0, 0, 0);
+      const closed = end && !Number.isNaN(end.getTime()) && end < startToday;
+      return closed ? Math.max(ttlMs, ttlMs * 10) : ttlMs;
     },
     get(key) {
       const hit = store.get(key);
@@ -436,9 +473,9 @@ function createReportCache({ ttlMs, maxEntries = 300 } = {}) {
       if (hit.expires <= Date.now()) { store.delete(key); return null; }
       return hit.body;
     },
-    set(key, body) {
+    set(key, body, ttl = ttlMs) {
       if (store.size >= maxEntries) store.delete(store.keys().next().value);
-      store.set(key, { body, expires: Date.now() + ttlMs });
+      store.set(key, { body, expires: Date.now() + ttl });
     },
   };
 }
@@ -458,10 +495,23 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
         if (!login) return;
         req.dashboardUser = login;
       }
+      const rules = await loadExclusionRules(db, apiKey, { keysCollection: process.env.API_KEYS_COLLECTION || 'api_keys' });
+      const exclusion = exclusionMatch(rules);
       if (cache.ttlMs > 0 && req.method === 'GET' && CACHED_REPORTS.has(route)) {
-        const key = cache.key(req);
+        let plan = 'none';
+        try {
+          const keyDoc = await db.collection(process.env.API_KEYS_COLLECTION || 'api_keys').findOne(
+            { apiKey },
+            { projection: { plan: 1 } },
+          );
+          if (keyDoc && keyDoc.plan) plan = String(keyDoc.plan);
+        } catch (err) {
+          plan = 'none';
+        }
+        const key = `${cache.key(req, plan)}|${JSON.stringify(exclusion)}`;
         const hit = cache.get(key);
-        res.set('Cache-Control', `private, max-age=${Math.floor(cache.ttlMs / 1000)}`);
+        const ttl = cache.ttlFor(req);
+        res.set('Cache-Control', `private, max-age=${Math.floor(ttl / 1000)}`);
         if (hit) {
           res.set('X-Report-Cache', 'hit');
           return res.json(hit);
@@ -470,7 +520,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
         const json = res.json.bind(res);
         res.json = (body) => {
           const masked = maskResponse(body);
-          if (res.statusCode === 200) cache.set(key, masked);
+          if (res.statusCode === 200) cache.set(key, masked, ttl);
           return json(masked);
         };
       } else {
@@ -478,8 +528,9 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
         res.json = (body) => json(maskResponse(body));
       }
       const rawCol = db.collection(process.env.EVENTS_COLLECTION || 'events');
-      const rules = await loadExclusionRules(db, apiKey, { keysCollection: process.env.API_KEYS_COLLECTION || 'api_keys' });
-      const col = reportScope(rawCol, exclusionMatch(rules));
+      const col = reportScope(rawCol, exclusion);
+      req.reportDb = db;
+      req.reportExclusion = exclusion;
       await handler(req, res, apiKey, col);
     } catch (err) {
       console.error('[analytics-api] metrics failed', req.method, req.path, safeLogValue(err));
@@ -490,9 +541,17 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
   registerGoalRoutes(app, { guarded, findEvents, composeMatch, previousRange, reqWithRange });
 
   app.get('/analytics/metrics', guarded(async (req, res, apiKey, col) => {
+    const livePromise = aggregate(col, liveVisitorsPipeline(apiKey));
+    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+      const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
+      if (merged) {
+        const live = await livePromise;
+        return res.json(shapeCoreMetrics(metricsFacet(merged), live[0] ? live[0].n : 0));
+      }
+    }
     const [core, live] = await Promise.all([
       aggregate(col, coreMetricsPipeline(composeMatch(apiKey, req))),
-      aggregate(col, liveVisitorsPipeline(apiKey)),
+      livePromise,
     ]);
     const liveCount = live[0] ? live[0].n : 0;
     return res.json(shapeCoreMetrics(core[0], liveCount));
@@ -680,18 +739,36 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
   }));
 
   app.get('/analytics/session-stats', guarded(async (req, res, apiKey, col) => {
+    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+      const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
+      if (merged) {
+        return res.json(shapeSessionStats({
+          summary: [merged.sessions],
+          entry: rankPages(merged.sessionRows, 'entryPage').slice(0, 10),
+          exit: rankPages(merged.sessionRows, 'exitPage').slice(0, 10),
+        }));
+      }
+    }
     const rows = await aggregate(col, sessionStatsPipeline(composeMatch(apiKey, req)));
     return res.json(shapeSessionStats(rows[0] || {}));
   }));
 
   app.get('/analytics/entry-pages', guarded(async (req, res, apiKey, col) => {
     const limit = clampInt(req.query.limit, 10, 1, 100);
+    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+      const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
+      if (merged) return res.json(shapeRankedPages(rankPages(merged.sessionRows, 'entryPage'), limit, 'entrances'));
+    }
     const rows = await aggregate(col, entryPagesPipeline(composeMatch(apiKey, req)));
     return res.json(shapeRankedPages(rows, limit, 'entrances'));
   }));
 
   app.get('/analytics/exit-pages', guarded(async (req, res, apiKey, col) => {
     const limit = clampInt(req.query.limit, 10, 1, 100);
+    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+      const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
+      if (merged) return res.json(shapeRankedPages(rankPages(merged.sessionRows, 'exitPage'), limit, 'exits'));
+    }
     const rows = await aggregate(col, exitPagesPipeline(composeMatch(apiKey, req)));
     return res.json(shapeRankedPages(rows, limit, 'exits'));
   }));
@@ -709,6 +786,17 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
   }));
 
   app.get('/analytics/events-breakdown', guarded(async (req, res, apiKey, col) => {
+    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+      const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
+      if (merged) {
+        return res.json(shapeEventsBreakdown(breakdownFacet(merged), {
+          clicksPage: clampInt(req.query.clicksPage, 1, 1, 10000),
+          clicksLimit: clampInt(req.query.clicksLimit, 10, 1, 100),
+          customPage: clampInt(req.query.customEventsPage, 1, 1, 10000),
+          customLimit: clampInt(req.query.customEventsLimit, 10, 1, 100),
+        }));
+      }
+    }
     const rows = await aggregate(col, eventsBreakdownPipeline(composeMatch(apiKey, req)));
     return res.json(shapeEventsBreakdown(rows[0] || {}, {
       clicksPage: clampInt(req.query.clicksPage, 1, 1, 10000),
@@ -737,6 +825,61 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
       });
     }
     const clientMatch = historyClientMatch(query);
+    const unfiltered = !clientMatch || !Object.keys(clientMatch).length;
+    if (unfiltered) {
+      if (await datesAreNative(col, apiKey)) {
+        const pagePromise = col.find(match).sort({ timestamp: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray();
+        const countPromise = col.countDocuments(match);
+        let optionsPromise;
+        if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+          optionsPromise = loadAllTime(col, req.reportDb, apiKey, req.reportExclusion).then((merged) => {
+            if (!merged) return null;
+            return {
+              total: merged.eventCount,
+              eventTypes: merged.eventTypes,
+              countries: merged.countries,
+              devices: merged.devices,
+              pages: merged.pages,
+            };
+          });
+        }
+        const [pageRows, counted, rolled] = await Promise.all([
+          pagePromise,
+          countPromise,
+          optionsPromise || aggregate(col, eventHistoryOptionsPipeline(match)).then((rows) => ({ raw: rows[0] || {} })),
+        ]);
+        if (rolled && !rolled.raw) {
+          const pageOptions = [...new Set((rolled.pages || []).map((value) => maskAddress(String(value))))].sort();
+          return res.json({
+            events: await attachKnownEmails(col, apiKey, pageRows.map(formatHistoryEvent)),
+            total: counted,
+            pages: Math.max(1, Math.ceil(counted / limit) || 1),
+            eventTypes: [...(rolled.eventTypes || [])].filter(Boolean).sort(),
+            filterOptions: {
+              countries: [...(rolled.countries || [])].filter(Boolean).sort(),
+              devices: [...(rolled.devices || [])].filter(Boolean).sort(),
+              pages: pageOptions,
+            },
+          });
+        }
+        if (rolled && rolled.raw) {
+          const facet = rolled.raw;
+          const ids = (list) => (list || []).map((row) => row._id).filter((value) => value != null && value !== '');
+          const pageOptions = [...new Set(ids(facet.pages).map((value) => maskAddress(String(value))))].sort();
+          return res.json({
+            events: await attachKnownEmails(col, apiKey, pageRows.map(formatHistoryEvent)),
+            total: counted,
+            pages: Math.max(1, Math.ceil(counted / limit) || 1),
+            eventTypes: ids(facet.eventTypes).sort(),
+            filterOptions: {
+              countries: ids(facet.countries).sort(),
+              devices: ids(facet.devices).sort(),
+              pages: pageOptions,
+            },
+          });
+        }
+      }
+    }
     const [optionRows, pageRows, countRows] = await Promise.all([
       aggregate(col, eventHistoryOptionsPipeline(match)),
       aggregate(col, eventHistoryPagePipeline(match, { skip: (page - 1) * limit, limit, clientMatch })),

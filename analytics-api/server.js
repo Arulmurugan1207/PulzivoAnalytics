@@ -20,6 +20,7 @@ const { registerMetricRoutes } = require('./metrics');
 const { isCrawlerUserAgent, withCrawlerFlag, createRateGuard } = require('./bots');
 const { loadExclusionRules, isExcludedEvent } = require('./owner-exclusion');
 const { ensureEventIndexes } = require('./indexes');
+const { ensureRollupIndexes } = require('./report-rollups');
 const { maskEvent, maskAddress, maskResponse, safeLogValue } = require('./mask-secrets');
 
 const DEFAULT_ORIGINS = [
@@ -566,6 +567,9 @@ async function start() {
     // createIndex is idempotent and does not rewrite event documents.
     ensureEventIndexes(db).catch((err) => {
       console.error('[analytics-api] ensure indexes failed', safeLogValue(err));
+    });
+    ensureRollupIndexes(db).catch((err) => {
+      console.error('[analytics-api] ensure rollup indexes failed', safeLogValue(err));
     });
   }
   const server = app.listen(port, host, () => {
