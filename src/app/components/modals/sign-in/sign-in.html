@@ -15,7 +15,7 @@
   </ng-template>
 
   <div class="sign-in-content">
-    <form [formGroup]="loginForm" (ngSubmit)="onSubmit()" id="sign-in-form">
+    <form [formGroup]="loginForm" (ngSubmit)="onSubmit()" id="sign-in-form" (pointerdown)="onUserActed()" (keydown)="onUserActed()">
       <div class="input-group">
         <label for="email">Email</label>
         <input 
@@ -24,8 +24,10 @@
           type="email" 
           formControlName="email"
           placeholder="your@email.com"
+          (input)="onFieldEdit('email')"
+          (blur)="onFieldBlur('email')"
           class="w-full" />
-        @if (loginForm.get('email')?.invalid && loginForm.get('email')?.touched) {
+        @if (showError('email')) {
           <small class="p-error">Valid email is required</small>
         }
       </div>
@@ -36,11 +38,13 @@
           formControlName="password"
           [feedback]="false"
           [toggleMask]="true"
+          [autofocus]="false"
           id="password"
           placeholder="Enter your password"
+          (onBlur)="onFieldBlur('password')"
           styleClass="w-full" 
           inputStyleClass="w-full" />
-        @if (loginForm.get('password')?.invalid && loginForm.get('password')?.touched) {
+        @if (showError('password')) {
           <small class="p-error">Password must be at least 6 characters</small>
         }
       </div>
@@ -64,6 +68,7 @@
         type="submit" 
         label="Sign In" 
         [loading]="loading"
+        [disabled]="loading"
         class="sign-in-btn" data-click="login-submit"></button>
     </form>
 

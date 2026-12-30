@@ -678,6 +678,8 @@ function classifySource(data = {}, doc = {}) {
 const FUNNEL_EVENT_ALIASES = {
   signup_completed: ['signup_completed', 'signup_complete'],
   signup_complete: ['signup_completed', 'signup_complete'],
+  signup_started: ['signup_started', 'signup_start'],
+  signup_start: ['signup_started', 'signup_start'],
 };
 
 function funnelEventNames(stepEvent) {

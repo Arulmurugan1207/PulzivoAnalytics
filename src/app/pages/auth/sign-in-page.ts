@@ -3,6 +3,8 @@ import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
 import { readApiError } from '../../auth/signup-payload';
+import { authErrorReason, loginValidationReason, showFieldError } from '../../auth/field-error';
+import { trackConversion } from '../../analytics/conversion';
 import { launchOfferLine } from '../../growth/launch-offer';
 import { ForgotPassword } from '../../components/modals/forgot-password/forgot-password';
 import { safeReturnUrl } from '../../auth/session.logic';
@@ -19,8 +21,11 @@ export class SignInPage implements OnInit {
 
   loginForm!: FormGroup;
   loading = false;
+  submitted = false;
   errorMessage = '';
   launchOfferLine = launchOfferLine;
+  private fieldEdited = { email: false, password: false };
+  private fieldBlurred = { email: false, password: false };
 
   constructor(
     private fb: FormBuilder,
@@ -49,12 +54,28 @@ export class SignInPage implements OnInit {
 
   get emailInvalid(): boolean {
     const c = this.loginForm.get('email');
-    return !!(c && c.invalid && c.touched);
+    return showFieldError({
+      invalid: !!c?.invalid,
+      touched: this.fieldBlurred.email,
+      dirty: this.fieldEdited.email,
+    }, this.submitted);
   }
 
   get passwordInvalid(): boolean {
     const c = this.loginForm.get('password');
-    return !!(c && c.invalid && c.touched);
+    return showFieldError({
+      invalid: !!c?.invalid,
+      touched: this.fieldBlurred.password,
+      dirty: this.fieldEdited.password,
+    }, this.submitted);
+  }
+
+  onFieldEdit(name: 'email' | 'password') {
+    this.fieldEdited[name] = true;
+  }
+
+  onFieldBlur(name: 'email' | 'password') {
+    this.fieldBlurred[name] = true;
   }
 
   openForgot(event: Event) {
@@ -69,10 +90,20 @@ export class SignInPage implements OnInit {
   }
 
   onSubmit() {
+    if (this.loading) return;
     this.errorMessage = '';
+    this.submitted = true;
+    trackConversion('login_submit', { source: 'page' });
     if (this.loginForm.invalid) {
       this.loginForm.markAllAsTouched();
       this.errorMessage = 'Please enter a valid email and password.';
+      trackConversion('login_error', {
+        reason: loginValidationReason({
+          emailInvalid: !!this.loginForm.get('email')?.invalid,
+          passwordInvalid: !!this.loginForm.get('password')?.invalid,
+        }),
+        source: 'page',
+      });
       return;
     }
     this.loading = true;
@@ -95,10 +126,12 @@ export class SignInPage implements OnInit {
           this.router.navigateByUrl(safeReturnUrl(returnUrl));
         } else {
           this.errorMessage = response.message || 'Sign in failed. Please try again.';
+          trackConversion('login_error', { reason: authErrorReason(response.status), source: 'page' });
         }
       },
       error: (error) => {
         this.loading = false;
+        trackConversion('login_error', { reason: authErrorReason(error?.status), source: 'page' });
         if (typeof (window as any).PulzivoAnalytics !== 'undefined') {
           (window as any).PulzivoAnalytics('event', 'user_sign_in_failed', {
             method: 'email',

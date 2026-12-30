@@ -18,6 +18,8 @@
           formControlName="email"
           autocomplete="username"
           placeholder="you@example.com"
+          (input)="onFieldEdit('email')"
+          (blur)="onFieldBlur('email')"
           [attr.aria-invalid]="emailInvalid || null">
         @if (emailInvalid) {
           <small class="field-error">A valid email is required.</small>
@@ -32,6 +34,8 @@
           formControlName="password"
           autocomplete="current-password"
           placeholder="Your password"
+          (input)="onFieldEdit('password')"
+          (blur)="onFieldBlur('password')"
           [attr.aria-invalid]="passwordInvalid || null">
         @if (passwordInvalid) {
           <small class="field-error">Password must be at least 6 characters.</small>

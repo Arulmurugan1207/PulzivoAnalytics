@@ -15,7 +15,7 @@
   </ng-template>
 
   <div class="sign-up-content">
-    <form id="sign-up-form" [formGroup]="form" (ngSubmit)="onSignUp()">
+    <form id="sign-up-form" [formGroup]="form" (ngSubmit)="onSignUp()" (pointerdown)="onUserActed()" (keydown)="onUserActed()">
 
       @if (intentPlan === 'starter') {
         <p class="intent-note">You picked Starter, listed at $9/month. Creating the account does not ask for a card. Upgrade from the dashboard. The launch offer is applied at checkout when it is on.</p>
@@ -40,9 +40,11 @@
           type="text"
           autocomplete="name"
           placeholder="Your name"
-          [ngClass]="{'ng-invalid ng-dirty': f['name'].touched && f['name'].invalid}"
+          (input)="onFieldEdit('name')"
+          (blur)="onFieldBlur('name')"
+          [ngClass]="{'ng-invalid ng-dirty': showError('name')}"
           class="w-full" />
-        @if (f['name'].touched && f['name'].invalid) {
+        @if (showError('name')) {
           <small class="field-error">Name is required.</small>
         }
       </div>
@@ -56,12 +58,14 @@
           type="email"
           autocomplete="email"
           placeholder="you@example.com"
-          [ngClass]="{'ng-invalid ng-dirty': f['email'].touched && f['email'].invalid}"
+          (input)="onFieldEdit('email')"
+          (blur)="onFieldBlur('email')"
+          [ngClass]="{'ng-invalid ng-dirty': showError('email')}"
           class="w-full" />
-        @if (f['email'].touched && f['email'].hasError('required')) {
+        @if (showError('email') && f['email'].hasError('required')) {
           <small class="field-error">Email is required.</small>
         }
-        @if (f['email'].touched && f['email'].hasError('email')) {
+        @if (showError('email') && f['email'].hasError('email')) {
           <small class="field-error">Please enter a valid email address.</small>
         }
       </div>
@@ -72,17 +76,19 @@
           formControlName="password"
           [feedback]="false"
           [toggleMask]="true"
+          [autofocus]="false"
           placeholder="At least 8 characters"
           class="w-full"
-          [ngClass]="{'ng-invalid ng-dirty': f['password'].touched && f['password'].invalid}"
+          (onBlur)="onFieldBlur('password')"
+          [ngClass]="{'ng-invalid ng-dirty': showError('password')}"
           inputStyleClass="w-full" />
-        @if (f['password'].touched && f['password'].hasError('required')) {
+        @if (showError('password') && f['password'].hasError('required')) {
           <small class="field-error">Password is required.</small>
         }
-        @if (f['password'].touched && f['password'].hasError('minlength')) {
+        @if (showError('password') && f['password'].hasError('minlength')) {
           <small class="field-error">Password must be at least 8 characters.</small>
         }
-        @if (f['password'].touched && f['password'].hasError('maxlength')) {
+        @if (showError('password') && f['password'].hasError('maxlength')) {
           <small class="field-error">Password is too long.</small>
         }
       </div>
@@ -102,7 +108,7 @@
         type="submit"
         label="Start free" 
         [loading]="loading"
-        [disabled]="!canSubmit || loading"
+        [disabled]="loading"
         class="sign-up-btn"></button>
 
       <p class="terms-note">

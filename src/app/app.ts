@@ -29,11 +29,9 @@ export class App implements OnInit {
 
     // Check if user is logged in on app load
     const isLoggedIn = this.authService.isAuthenticated();
-    console.log('App loaded - User logged in:', isLoggedIn);
 
     if (isLoggedIn) {
       const userData = this.authService.getUserData();
-      console.log('User data:', userData);
       // Restore owner tracking flag so the SDK suppresses events for the owner
       // even after a page refresh (flag is in-memory, not persisted)
       this.authService.applyOwnerTracking(userData?.role);
