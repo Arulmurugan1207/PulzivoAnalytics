@@ -194,6 +194,55 @@ test('report cache never returns one site payload for another site', async () =>
   }, 60000);
 });
 
+test('mixed timestamp types match the raw all-time reports', async () => {
+  const today = new Date();
+  today.setUTCHours(15, 0, 0, 0);
+  const yesterday = new Date(today.getTime() - 86400000);
+  const older = new Date(today.getTime() - 3 * 86400000);
+  await reset([
+    event(KEY, { timestamp: older.getTime(), user_id: 'n1', session_id: 'n1', page: '/num' }),
+    event(KEY, { timestamp: String(yesterday.getTime()), user_id: 'n2', session_id: 'n2', page: '/num-string' }),
+    event(KEY, { timestamp: yesterday.toISOString(), user_id: 'n3', session_id: 'n3', page: '/iso', country: 'India' }),
+    event(KEY, { timestamp: Math.floor(older.getTime() / 1000), user_id: 'n4', session_id: 'n4', page: '/seconds' }),
+    event(KEY, { timestamp: today, user_id: 'n5', session_id: 'n5', page: '/today', event_name: 'page_exit', view_id: 'v5', scroll_depth: 20, time_on_page: 1000 }),
+    event(KEY, { timestamp: today, user_id: 'n5', session_id: 'n5', page: '/today' }),
+  ]);
+  const auth = { Authorization: `Bearer ${signLogin()}` };
+  const paths = [
+    `/analytics/metrics?apiKey=${KEY}`,
+    `/analytics/events-breakdown?apiKey=${KEY}`,
+    `/analytics/session-stats?apiKey=${KEY}`,
+    `/analytics/entry-pages?apiKey=${KEY}&limit=10`,
+    `/analytics/exit-pages?apiKey=${KEY}&limit=10`,
+    `/analytics/top-pages?apiKey=${KEY}&limit=10`,
+    `/analytics/event-history?apiKey=${KEY}&limit=50`,
+  ];
+  await withServer(async (url) => {
+    process.env.REPORT_ROLLUPS = '0';
+    const raw = [];
+    for (const path of paths) raw.push(await get(url, path, path.includes('event-history') ? auth : undefined));
+    process.env.REPORT_ROLLUPS = '1';
+    await db.collection('report_days').deleteMany({});
+    await db.collection('report_days_state').deleteMany({});
+    await db.collection('report_days_totals').deleteMany({});
+    await db.collection('report_days_sessions').deleteMany({});
+    for (let i = 0; i < paths.length; i += 1) {
+      const rolled = await get(url, paths[i], paths[i].includes('event-history') ? auth : undefined);
+      if (paths[i].includes('event-history')) {
+        assert.equal(rolled.body.total, raw[i].body.total);
+        assert.deepEqual(rolled.body.eventTypes, raw[i].body.eventTypes);
+        assert.deepEqual(rolled.body.filterOptions, raw[i].body.filterOptions);
+        assert.deepEqual(rolled.body.events.map((row) => row.page), raw[i].body.events.map((row) => row.page));
+      } else {
+        assert.deepEqual(rolled.body, raw[i].body);
+      }
+    }
+    assert.equal(raw[0].body.totalPageViews, 5);
+    const days = await db.collection('report_days').countDocuments({ apiKey: KEY });
+    assert.ok(days >= 2, `expected closed days for numeric timestamps, saw ${days}`);
+  });
+});
+
 test('rollup backfill refuses to run without --confirm', async () => {
   const { spawnSync } = require('node:child_process');
   const result = spawnSync(process.execPath, ['scripts/backfill-report-days.js'], {

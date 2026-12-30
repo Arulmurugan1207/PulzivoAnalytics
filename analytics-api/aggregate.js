@@ -2146,6 +2146,7 @@ module.exports = {
   sourceExpr,
   pageExpr,
   eventTimeExpr,
+  titleStampExpr,
   sessionIdExpr,
   userIdExpr,
   firstStringOr,

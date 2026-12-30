@@ -37,7 +37,7 @@ async function main() {
     await ensureRollupIndexes(db);
     const started = Date.now();
     const result = await backfillReportDays(db);
-    console.log(`sites=${result.sites} built=${result.built} ms=${Date.now() - started}`);
+    console.log(`sites=${result.sites} built=${result.built} days=${result.days} ms=${Date.now() - started}`);
   } finally {
     await client.close();
   }

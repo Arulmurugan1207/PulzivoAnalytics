@@ -33,6 +33,7 @@ const {
   rollupsEnabled,
   allTimeRequest,
   loadAllTime,
+  loadHistoryRollup,
   metricsFacet,
   breakdownFacet,
   rankPages,
@@ -302,6 +303,7 @@ const {
   eventHistoryOptionsPipeline,
   eventHistoryPagePipeline,
   eventHistoryCountPipeline,
+  eventTimeExpr,
   historyClientMatch,
   loadVital,
   pageVitalsPipeline,
@@ -592,6 +594,10 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
   app.get('/analytics/top-pages', guarded(async (req, res, apiKey, col) => {
     const page = clampInt(req.query.page, 1, 1, 10000);
     const limit = clampInt(req.query.limit, 10, 1, 100);
+    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+      const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
+      if (merged) return res.json(shapeTopPages(mergeTopPageRows(merged.topPageRows), page, limit));
+    }
     const rows = mergeTopPageRows(await aggregate(col, topPagesPipeline(
       composeMatch(apiKey, req, { event_name: { $in: [...PAGE_VIEW_EVENTS, ...ENGAGEMENT_EVENTS] } }),
     )));
@@ -827,57 +833,53 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
     const clientMatch = historyClientMatch(query);
     const unfiltered = !clientMatch || !Object.keys(clientMatch).length;
     if (unfiltered) {
-      if (await datesAreNative(col, apiKey)) {
-        const pagePromise = col.find(match).sort({ timestamp: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray();
-        const countPromise = col.countDocuments(match);
-        let optionsPromise;
-        if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
-          optionsPromise = loadAllTime(col, req.reportDb, apiKey, req.reportExclusion).then((merged) => {
-            if (!merged) return null;
-            return {
-              total: merged.eventCount,
-              eventTypes: merged.eventTypes,
-              countries: merged.countries,
-              devices: merged.devices,
-              pages: merged.pages,
-            };
-          });
-        }
-        const [pageRows, counted, rolled] = await Promise.all([
-          pagePromise,
-          countPromise,
-          optionsPromise || aggregate(col, eventHistoryOptionsPipeline(match)).then((rows) => ({ raw: rows[0] || {} })),
+      const native = await datesAreNative(col, apiKey);
+      const pagePromise = native
+        ? col.find(match).sort({ timestamp: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray()
+        : aggregate(col, [
+          { $match: match },
+          { $addFields: { _t: eventTimeExpr() } },
+          { $sort: { _t: -1, _id: -1 } },
+          { $skip: (page - 1) * limit },
+          { $limit: limit },
         ]);
-        if (rolled && !rolled.raw) {
-          const pageOptions = [...new Set((rolled.pages || []).map((value) => maskAddress(String(value))))].sort();
-          return res.json({
-            events: await attachKnownEmails(col, apiKey, pageRows.map(formatHistoryEvent)),
-            total: counted,
-            pages: Math.max(1, Math.ceil(counted / limit) || 1),
-            eventTypes: [...(rolled.eventTypes || [])].filter(Boolean).sort(),
-            filterOptions: {
-              countries: [...(rolled.countries || [])].filter(Boolean).sort(),
-              devices: [...(rolled.devices || [])].filter(Boolean).sort(),
-              pages: pageOptions,
-            },
-          });
-        }
-        if (rolled && rolled.raw) {
-          const facet = rolled.raw;
-          const ids = (list) => (list || []).map((row) => row._id).filter((value) => value != null && value !== '');
-          const pageOptions = [...new Set(ids(facet.pages).map((value) => maskAddress(String(value))))].sort();
-          return res.json({
-            events: await attachKnownEmails(col, apiKey, pageRows.map(formatHistoryEvent)),
-            total: counted,
-            pages: Math.max(1, Math.ceil(counted / limit) || 1),
-            eventTypes: ids(facet.eventTypes).sort(),
-            filterOptions: {
-              countries: ids(facet.countries).sort(),
-              devices: ids(facet.devices).sort(),
-              pages: pageOptions,
-            },
-          });
-        }
+      const allTime = allTimeRequest(req) && rollupsEnabled(req.reportDb);
+      const rolledPromise = allTime
+        ? loadHistoryRollup(col, req.reportDb, apiKey, req.reportExclusion)
+        : Promise.resolve(null);
+      const countPromise = allTime ? Promise.resolve(null) : col.countDocuments(match);
+      const [pageRows, counted, merged] = await Promise.all([pagePromise, countPromise, rolledPromise]);
+      if (merged) {
+        const pageOptions = [...new Set((merged.pages || []).map((value) => maskAddress(String(value))))].sort();
+        const total = merged.eventCount;
+        return res.json({
+          events: await attachKnownEmails(col, apiKey, pageRows.map(formatHistoryEvent)),
+          total,
+          pages: Math.max(1, Math.ceil(total / limit) || 1),
+          eventTypes: [...(merged.eventTypes || [])].filter(Boolean).sort(),
+          filterOptions: {
+            countries: [...(merged.countries || [])].filter(Boolean).sort(),
+            devices: [...(merged.devices || [])].filter(Boolean).sort(),
+            pages: pageOptions,
+          },
+        });
+      }
+      if (counted != null) {
+        const optionRows = await aggregate(col, eventHistoryOptionsPipeline(match));
+        const facet = optionRows[0] || {};
+        const ids = (list) => (list || []).map((row) => row._id).filter((value) => value != null && value !== '');
+        const pageOptions = [...new Set(ids(facet.pages).map((value) => maskAddress(String(value))))].sort();
+        return res.json({
+          events: await attachKnownEmails(col, apiKey, pageRows.map(formatHistoryEvent)),
+          total: counted,
+          pages: Math.max(1, Math.ceil(counted / limit) || 1),
+          eventTypes: ids(facet.eventTypes).sort(),
+          filterOptions: {
+            countries: ids(facet.countries).sort(),
+            devices: ids(facet.devices).sort(),
+            pages: pageOptions,
+          },
+        });
       }
     }
     const [optionRows, pageRows, countRows] = await Promise.all([
