@@ -36,6 +36,7 @@ import {
   rangeExportLines,
   viewerTimeZone,
 } from '../../../utils/date-range';
+import { eventsHistoryEmptyMessage, eventsLoadError } from './events-load-error';
 
 interface UserColor { bg: string; text: string; border: string; }
 
@@ -205,6 +206,9 @@ export class DashboardEvents implements OnInit, OnDestroy {
   selectedApiKey = '';
 
   loading = { breakdown: true, history: true };
+  loadError: string | null = null;
+  loadErrorSignIn = false;
+  readonly eventsHistoryEmptyMessage = eventsHistoryEmptyMessage;
 
   // Breakdown data
   totalEvents = 0;
@@ -728,8 +732,14 @@ export class DashboardEvents implements OnInit, OnDestroy {
       this.cdr.markForCheck();
       return;
     }
+    this.loadError = null;
+    this.loadErrorSignIn = false;
     this.loadBreakdown();
     this.loadHistory();
+  }
+
+  retryLoad(): void {
+    this.loadAll();
   }
 
   private loadBreakdown(): void {
@@ -756,7 +766,13 @@ export class DashboardEvents implements OnInit, OnDestroy {
           this.loading.breakdown = false;
           this.cdr.markForCheck();
         },
-        error: () => { this.loading.breakdown = false; this.cdr.markForCheck(); }
+        error: (err) => {
+          const failure = eventsLoadError(err);
+          this.loadError = failure.message;
+          this.loadErrorSignIn = failure.signInAgain;
+          this.loading.breakdown = false;
+          this.cdr.markForCheck();
+        }
       })
     );
   }
@@ -804,6 +820,11 @@ export class DashboardEvents implements OnInit, OnDestroy {
       },
       error: (err) => {
         console.error('[Events] loadHistory error:', err?.status, err?.message, err);
+        const failure = eventsLoadError(err);
+        this.loadError = failure.message;
+        this.loadErrorSignIn = failure.signInAgain;
+        this.historyEvents = [];
+        this.historyTotal = 0;
         this.loading.history = false;
         this.cdr.markForCheck();
       }
@@ -1229,7 +1250,7 @@ export class DashboardEvents implements OnInit, OnDestroy {
     // Signal flags
     const nameSet = new Set(evts.map(e => e.event_name));
     const signalFlags = {
-      signup: nameSet.has('signup_started') || nameSet.has('signup_completed') || nameSet.has('user_sign_up'),
+      signup: nameSet.has('signup_started') || nameSet.has('signup_start') || nameSet.has('signup_completed') || nameSet.has('signup_complete') || nameSet.has('user_sign_up'),
       signin: nameSet.has('signin_started') || nameSet.has('user_sign_in'),
       signinFailed: nameSet.has('user_sign_in_failed'),
       formSubmit: nameSet.has('form_submit'),

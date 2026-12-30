@@ -44,6 +44,8 @@ import {
 } from '../../../services/analytics-data.service';
 import { AnalyticsAPIService } from '../../../services/analytics-api.service';
 import { metricReadFailureMessage } from '../../../services/analytics-unreachable';
+import { dashboardReadError, readErrorStatus } from '../dashboard-read-error';
+import { createLoadGate } from './overview-range-load';
 import {
   dashboardPresetRange,
   formatDateRangeLabel,
@@ -278,8 +280,10 @@ export class DashboardOverview implements OnInit, OnDestroy {
   private loadOverviewCustomEvents(): Promise<void> {
     this.loadingStates.overviewCustomEvents = true;
     return new Promise(resolve => {
+      const generation = this.loadGate.current();
       this.analyticsAPIService.getCustomEventsBreakdown(this.currentDateRange ?? undefined, 1, 50).subscribe({
         next: (res: any) => {
+          if (!this.isCurrentLoad(generation)) { resolve(); return; }
           this.overviewCustomEvents = (res?.customEvents || []).map((d: any) => ({
             name: d.name || d.event_name || 'unknown',
             count: d.count || 0,
@@ -289,6 +293,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
           resolve();
         },
         error: () => {
+          if (!this.isCurrentLoad(generation)) { resolve(); return; }
           this.overviewCustomEvents = [];
           this.loadingStates.overviewCustomEvents = false;
           this.cdr.markForCheck();
@@ -310,6 +315,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
 
   /** Plain-language load failures. Empty string means the last request succeeded. */
   loadErrors: Partial<Record<'metrics' | 'pageViews' | 'devices' | 'geography' | 'topPages' | 'sessions', string>> = {};
+  private loadGate = createLoadGate();
 
   // Loading states
   loadingStates = {
@@ -436,7 +442,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
       return;
     }
 
-    console.log('🚀 Overview: Component initializing...');
+    // Dashboard boot is silent in production.
     
     // Last 30 days. This Month stays in the preset list.
     const openingPreset = this.activePreset;
@@ -698,21 +704,15 @@ export class DashboardOverview implements OnInit, OnDestroy {
 
   private loadUserPlan(): void {
     const user = this.authService.getUserData();
-    console.log('🔍 Overview: Loading user data:', user);
-    console.log('🔍 Overview: User role:', user?.role);
-    console.log('🔍 Overview: User plan:', user?.plan);
     
     if (user && user.plan) {
       this.userPlan = user.plan;
-      console.log('✅ Overview: User plan set to:', this.userPlan);
     } else {
-      console.log('⚠️ Overview: No user plan found, defaulting to free');
       this.userPlan = 'free';
     }
     
     // Special handling for owner role
     if (user?.role === 'owner') {
-      console.log('👑 Overview: Owner detected - granting enterprise access');
       this.userPlan = 'enterprise';
       this.isOwner = true;
     }
@@ -739,12 +739,6 @@ export class DashboardOverview implements OnInit, OnDestroy {
       this.enabledFeatures = [...this.availableFeatures];
     }
     
-    console.log('📊 Overview: Loaded analytics preferences:', {
-      plan: this.userPlan,
-      available: this.availableFeatures.length,
-      enabled: this.enabledFeatures.length,
-      features: this.enabledFeatures
-    });
   }
 
   private initChartOptions(): void {
@@ -843,13 +837,36 @@ export class DashboardOverview implements OnInit, OnDestroy {
     this.cdr.markForCheck();
   }
 
+  private isCurrentLoad(generation: number): boolean {
+    return this.loadGate.isCurrent(generation);
+  }
+
+  private beginOverviewReload(): number {
+    const generation = this.loadGate.begin();
+    this.metricsSettled = false;
+    this.loadErrors = {};
+    this.loadingStates.metrics = true;
+    this.loadingStates.pageViews = true;
+    this.loadingStates.devices = true;
+    this.loadingStates.topPages = true;
+    this.loadingStates.geography = true;
+    this.loadingStates.sessionStats = true;
+    this.topPages = [];
+    this.topPagesTotal = 0;
+    this.trends = { totalPageViews: null, uniqueVisitors: null, bounceRate: null, avgSessionDuration: null };
+    this.cdr.markForCheck();
+    return generation;
+  }
+
   private loadAllData(): void {
     if (!this.selectedApiKey) return;
+    const generation = this.beginOverviewReload();
 
     // Load metrics
     this.subscriptions.add(
       this.analyticsAPIService.getRealtimeMetrics(this.currentDateRange ?? undefined).subscribe({
         next: data => {
+          if (!this.isCurrentLoad(generation)) return;
           if (data && Object.keys(data).length > 0) {
             this.metrics = data;
             // Fire once when the first real event is detected (activation milestone)
@@ -869,9 +886,32 @@ export class DashboardOverview implements OnInit, OnDestroy {
           this.cdr.markForCheck();
         },
         error: (err) => {
+          if (!this.isCurrentLoad(generation)) return;
           this.loadErrors.metrics = this.metricError('Couldn’t load metrics for this site.', err);
           this.metricsSettled = true;
           this.loadingStates.metrics = false;
+          this.cdr.markForCheck();
+        }
+      })
+    );
+
+    this.subscriptions.add(
+      this.analyticsDataService.getMetricsComparison(this.currentDateRange ?? undefined).subscribe({
+        next: (data) => {
+          if (!this.isCurrentLoad(generation)) return;
+          if (data?.trends) {
+            this.trends = {
+              totalPageViews:     data.trends.totalPageViews     ?? null,
+              uniqueVisitors:     data.trends.uniqueVisitors     ?? null,
+              bounceRate:         data.trends.bounceRate         ?? null,
+              avgSessionDuration: data.trends.avgSessionDuration ?? null,
+            };
+          }
+          this.cdr.markForCheck();
+        },
+        error: () => {
+          if (!this.isCurrentLoad(generation)) return;
+          this.trends = { totalPageViews: null, uniqueVisitors: null, bounceRate: null, avgSessionDuration: null };
           this.cdr.markForCheck();
         }
       })
@@ -882,6 +922,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
     this.subscriptions.add(
       this.analyticsDataService.getPageViewsTrend(this.currentDateRange ?? undefined, this.trendPeriod).subscribe({
         next: data => {
+          if (!this.isCurrentLoad(generation)) return;
           this.pageViewsTrend = Array.isArray(data) ? data : [];
           delete this.loadErrors.pageViews;
           this.updateBarChart();
@@ -889,6 +930,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
           this.cdr.markForCheck();
         },
         error: (err) => {
+          if (!this.isCurrentLoad(generation)) return;
           this.pageViewsTrend = [];
           this.loadErrors.pageViews = this.metricError('Couldn’t load the page view chart.', err);
           this.loadingStates.pageViews = false;
@@ -902,6 +944,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
     this.subscriptions.add(
       this.analyticsDataService.getDeviceBreakdown(this.currentDateRange || undefined, this.selectedApiKey).subscribe({
         next: data => {
+          if (!this.isCurrentLoad(generation)) return;
           this.deviceBreakdown = data;
           delete this.loadErrors.devices;
           this.updateDoughnutChart();
@@ -909,12 +952,39 @@ export class DashboardOverview implements OnInit, OnDestroy {
           this.cdr.markForCheck();
         },
         error: (err) => {
+          if (!this.isCurrentLoad(generation)) return;
           this.loadErrors.devices = this.metricError('Couldn’t load the device breakdown.', err);
           this.loadingStates.devices = false;
           this.cdr.markForCheck();
         }
       })
     );
+
+    this.loadingStates.topPages = true;
+    this.subscriptions.add(
+      this.analyticsDataService.getTopPages(this.currentDateRange ?? undefined, 1, this.topPagesRows).subscribe({
+        next: (res) => {
+          if (!this.isCurrentLoad(generation)) return;
+          this.topPages = res.pages;
+          this.topPagesTotal = res.total;
+          this.topPagesPage = 1;
+          delete this.loadErrors.topPages;
+          this.loadingStates.topPages = false;
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          if (!this.isCurrentLoad(generation)) return;
+          this.topPages = [];
+          this.topPagesTotal = 0;
+          this.loadErrors.topPages = this.metricError('Couldn’t load top pages.', err);
+          this.loadingStates.topPages = false;
+          this.cdr.markForCheck();
+        }
+      })
+    );
+
+    this.loadImprovements();
+    if (this.hasFeature('custom_events')) this.loadOverviewCustomEvents();
 
     // Load geo data
     if (this.hasFeature('sessions')) {
@@ -925,6 +995,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
     this.subscriptions.add(
       this.analyticsDataService.getGeographicData(this.currentDateRange || undefined, this.selectedApiKey).subscribe({
         next: data => {
+          if (!this.isCurrentLoad(generation)) return;
           this.geoData = Array.isArray(data) ? data : [];
           delete this.loadErrors.geography;
           this.buildMapOptions();
@@ -932,6 +1003,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
           this.cdr.markForCheck();
         },
         error: (err) => {
+          if (!this.isCurrentLoad(generation)) return;
           this.geoData = [];
           this.loadErrors.geography = this.metricError('Couldn’t load country data.', err);
           this.loadingStates.geography = false;
@@ -943,6 +1015,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
     // Load funnel
     this.subscriptions.add(
       this.analyticsDataService.getConversionFunnel(this.currentDateRange || undefined, this.selectedApiKey).subscribe(data => {
+        if (!this.isCurrentLoad(generation)) return;
         this.funnelLabels = data.labels || [];
         this.funnelSteps = data.steps?.map((s: any) => s.conversion) || [];
         this.cdr.markForCheck();
@@ -992,7 +1065,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
     this.updateInterval = setInterval(() => {
       if (this.selectedApiKey) {
         this.subscriptions.add(
-          this.analyticsAPIService.getRealtimeMetrics().subscribe({
+          this.analyticsAPIService.getRealtimeMetrics(this.currentDateRange ?? undefined).subscribe({
             next: data => {
               if (data && Object.keys(data).length > 0) { this.metrics = data; this.cdr.markForCheck(); }
             },
@@ -1041,7 +1114,6 @@ export class DashboardOverview implements OnInit, OnDestroy {
           this.realtimeEvents = this.realtimeEvents.slice(0, 15);
         }
         this.cdr.markForCheck();
-        console.log('[Dashboard] Live event received:', event);
       },
       error: (error) => {
         console.error('[Dashboard] SSE error:', error);
@@ -1171,14 +1243,17 @@ export class DashboardOverview implements OnInit, OnDestroy {
     this.loadingStates.improvements = true;
     this.improvementsError = null;
     return new Promise(resolve => {
+      const generation = this.loadGate.current();
       this.analyticsAPIService.getImprovements(this.currentDateRange ?? undefined).subscribe({
         next: (data) => {
+          if (!this.isCurrentLoad(generation)) { resolve(); return; }
           this.improvements = data;
           this.loadingStates.improvements = false;
           this.cdr.markForCheck();
           resolve();
         },
         error: () => {
+          if (!this.isCurrentLoad(generation)) { resolve(); return; }
           this.improvements = null;
           this.improvementsError = 'Couldn’t load suggestions right now. Try refreshing in a minute.';
           this.loadingStates.improvements = false;
@@ -1269,6 +1344,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
   // Loading management
   private async loadAnalyticsDataWithLoading(): Promise<void> {
     // Only load Overview tab data on init — other tabs load lazily on first visit
+    this.beginOverviewReload();
     this.loadingStates.metrics = true;
     this.loadingStates.pageViews = true;
     this.loadingStates.devices = true;
@@ -1309,8 +1385,10 @@ export class DashboardOverview implements OnInit, OnDestroy {
   private async loadMetricsWithDelay(): Promise<void> {
     return new Promise(resolve => {
       setTimeout(() => {
+        const generation = this.loadGate.current();
         this.analyticsDataService.getMetrics(this.currentDateRange ?? undefined).subscribe({
           next: (data: AnalyticsMetrics) => {
+            if (!this.isCurrentLoad(generation)) { resolve(); return; }
             this.metrics = data;
             delete this.loadErrors.metrics;
             this.metricsSettled = true;
@@ -1319,6 +1397,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
             resolve();
           },
           error: (err) => {
+            if (!this.isCurrentLoad(generation)) { resolve(); return; }
             this.loadErrors.metrics = this.metricError('Couldn’t load metrics for this site.', err);
             this.metricsSettled = true;
             this.loadingStates.metrics = false;
@@ -1333,8 +1412,10 @@ export class DashboardOverview implements OnInit, OnDestroy {
   private async loadMetricsComparisonWithDelay(): Promise<void> {
     return new Promise(resolve => {
       setTimeout(() => {
+        const generation = this.loadGate.current();
         this.analyticsDataService.getMetricsComparison(this.currentDateRange ?? undefined).subscribe({
           next: (data) => {
+            if (!this.isCurrentLoad(generation)) { resolve(); return; }
             if (data?.trends) {
               this.trends = {
                 totalPageViews:     data.trends.totalPageViews     ?? null,
@@ -1361,6 +1442,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
             resolve();
           },
           error: () => {
+            if (!this.isCurrentLoad(generation)) { resolve(); return; }
             this.trends = { totalPageViews: null, uniqueVisitors: null, bounceRate: null, avgSessionDuration: null };
             resolve();
           }
@@ -1372,8 +1454,10 @@ export class DashboardOverview implements OnInit, OnDestroy {
   private async loadPageViewsWithDelay(): Promise<void> {
     return new Promise(resolve => {
       setTimeout(() => {
+        const generation = this.loadGate.current();
         this.analyticsDataService.getPageViewsTrend(this.currentDateRange ?? undefined, this.trendPeriod).subscribe({
           next: (data: PageViewsTrendData[]) => {
+            if (!this.isCurrentLoad(generation)) { resolve(); return; }
             this.pageViewsTrend = data;
             delete this.loadErrors.pageViews;
             this.updateBarChart();
@@ -1382,6 +1466,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
             resolve();
           },
           error: (err) => {
+            if (!this.isCurrentLoad(generation)) { resolve(); return; }
             this.pageViewsTrend = [];
             this.loadErrors.pageViews = this.metricError('Couldn’t load the page view chart.', err);
             this.loadingStates.pageViews = false;
@@ -1396,8 +1481,10 @@ export class DashboardOverview implements OnInit, OnDestroy {
   private async loadDevicesWithDelay(): Promise<void> {
     return new Promise(resolve => {
       setTimeout(() => {
+        const generation = this.loadGate.current();
         this.analyticsDataService.getDeviceBreakdown(this.currentDateRange ?? undefined).subscribe({
           next: (data: DeviceBreakdown) => {
+            if (!this.isCurrentLoad(generation)) { resolve(); return; }
             this.deviceBreakdown = data;
             delete this.loadErrors.devices;
             this.updateDoughnutChart();
@@ -1406,6 +1493,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
             resolve();
           },
           error: (err) => {
+            if (!this.isCurrentLoad(generation)) { resolve(); return; }
             this.loadErrors.devices = this.metricError('Couldn’t load the device breakdown.', err);
             this.loadingStates.devices = false;
             this.cdr.markForCheck();
@@ -1419,8 +1507,10 @@ export class DashboardOverview implements OnInit, OnDestroy {
   private async loadGeographyWithDelay(): Promise<void> {
     return new Promise(resolve => {
       setTimeout(() => {
+        const generation = this.loadGate.current();
         this.analyticsDataService.getGeographicData(this.currentDateRange ?? undefined).subscribe({
           next: (data: GeographicData[]) => {
+            if (!this.isCurrentLoad(generation)) { resolve(); return; }
             this.geoData = data;
             this.geoDataPage = 1;
             delete this.loadErrors.geography;
@@ -1430,6 +1520,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
             resolve();
           },
           error: (err) => {
+            if (!this.isCurrentLoad(generation)) { resolve(); return; }
             this.geoData = [];
             this.loadErrors.geography = this.metricError('Couldn’t load country data.', err);
             this.loadingStates.geography = false;
@@ -1444,8 +1535,10 @@ export class DashboardOverview implements OnInit, OnDestroy {
   private async loadTopPagesWithDelay(): Promise<void> {
     return new Promise(resolve => {
       setTimeout(() => {
+        const generation = this.loadGate.current();
         this.analyticsDataService.getTopPages(this.currentDateRange ?? undefined, 1, this.topPagesRows).subscribe({
           next: (res) => {
+            if (!this.isCurrentLoad(generation)) { resolve(); return; }
             this.topPages = res.pages;
             this.topPagesTotal = res.total;
             this.topPagesPage = 1;
@@ -1455,6 +1548,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
             resolve();
           },
           error: (err) => {
+            if (!this.isCurrentLoad(generation)) { resolve(); return; }
             this.topPages = [];
             this.loadErrors.topPages = this.metricError('Couldn’t load top pages.', err);
             this.loadingStates.topPages = false;
@@ -1469,8 +1563,10 @@ export class DashboardOverview implements OnInit, OnDestroy {
   private async loadSessionStatsWithDelay(): Promise<void> {
     return new Promise(resolve => {
       setTimeout(() => {
+        const generation = this.loadGate.current();
         this.analyticsDataService.getSessionStats(this.currentDateRange ?? undefined).subscribe({
           next: (data: SessionStats) => {
+            if (!this.isCurrentLoad(generation)) { resolve(); return; }
             this.sessionStats = data;
             delete this.loadErrors.sessions;
             this.loadingStates.sessionStats = false;
@@ -1478,6 +1574,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
             resolve();
           },
           error: (err) => {
+            if (!this.isCurrentLoad(generation)) { resolve(); return; }
             this.loadErrors.sessions = this.metricError('Couldn’t load sessions.', err);
             this.loadingStates.sessionStats = false;
             this.cdr.markForCheck();
@@ -1651,14 +1748,17 @@ export class DashboardOverview implements OnInit, OnDestroy {
     this.topPagesRows = rows;
     this.loadingStates.topPages = true;
     this.cdr.markForCheck();
+    const generation = this.loadGate.current();
     this.analyticsDataService.getTopPages(this.currentDateRange ?? undefined, page, rows).subscribe({
       next: (res) => {
+        if (!this.isCurrentLoad(generation)) return;
         this.topPages = res.pages;
         this.topPagesTotal = res.total ?? this.topPagesTotal;
         this.loadingStates.topPages = false;
         this.cdr.markForCheck();
       },
       error: (err) => {
+        if (!this.isCurrentLoad(generation)) return;
         this.loadErrors.topPages = this.metricError('Couldn’t load top pages.', err);
         this.loadingStates.topPages = false;
         this.cdr.markForCheck();
@@ -2533,7 +2633,10 @@ export class DashboardOverview implements OnInit, OnDestroy {
   }
 
   private metricError(summary: string, err: unknown): string {
-    const status = err instanceof HttpErrorResponse ? err.status : 0;
+    const status = err instanceof HttpErrorResponse ? err.status : readErrorStatus(err);
+    if (status === 401 || status === 403) {
+      return dashboardReadError(summary, status).message;
+    }
     const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
     return metricReadFailureMessage(summary, status, {
       production: environment.production,
@@ -2636,6 +2739,8 @@ export class DashboardOverview implements OnInit, OnDestroy {
         return 'Another website linked here. The name on this row is that site.';
       case 'Social Media':
         return 'A social app, such as Facebook, WhatsApp, X, Instagram, LinkedIn, YouTube, Reddit, or TikTok.';
+      case 'AI Assistant':
+        return 'An AI assistant, such as ChatGPT, Perplexity, Claude, Gemini, or Copilot.';
       case 'Organic Search':
         return 'A search engine, without a paid tag.';
       case 'Paid Search':

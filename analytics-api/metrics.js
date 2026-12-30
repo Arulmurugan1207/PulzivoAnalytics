@@ -16,6 +16,7 @@ const {
   extractUtm,
   attributionHasSignal,
   classifySource,
+  funnelEventNames,
   referrerIdentity,
   formatHistoryEvent,
   sessionIdOf,
@@ -356,6 +357,7 @@ const {
   topPagesPipeline,
   shapeTopPages,
   countRowsPipeline,
+  geographicPipeline,
   shapeGeographic,
   shapeNamedCounts,
   countryExpr,
@@ -761,10 +763,8 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
   }));
 
   app.get('/analytics/geographic', guarded(async (req, res, apiKey, col) => {
-    const rows = await aggregate(col, countRowsPipeline(
+    const rows = await aggregate(col, geographicPipeline(
       composeMatch(apiKey, req, { event_name: { $in: PAGE_VIEW_EVENTS } }),
-      countryExpr(),
-      'visitors',
     ));
     return res.json(shapeGeographic(rows));
   }));
@@ -1116,7 +1116,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
   app.get('/analytics/funnel-events/:stepEvent', guarded(async (req, res, apiKey, col) => {
     const stepEvent = String(req.params.stepEvent || '').trim();
     const limit = clampInt(req.query.limit, 20, 1, 1000);
-    const names = isPageView(stepEvent) ? PAGE_VIEW_EVENTS : [stepEvent];
+    const names = funnelEventNames(stepEvent);
     const filter = composeMatch(apiKey, req, { event_name: { $in: names } });
     const [total, docs] = await Promise.all([
       col.countDocuments(filter),
@@ -1265,4 +1265,5 @@ module.exports = {
   computeCoreMetrics,
   pageViewsTrend,
   groupSessions,
+  reportScope,
 };

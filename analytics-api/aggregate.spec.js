@@ -276,6 +276,7 @@ test('ensureEventIndexes requests apiKey + timestamp and does not touch document
   const db = createMemoryDb({ events: docs });
   const names = await ensureEventIndexes(db);
   assert.deepEqual(names, EVENT_INDEXES.map((spec) => spec.name));
+  assert.equal(names.includes('events_apiKey_event_id'), false);
   const indexes = db.collection('events').indexes;
   assert.ok(indexes.some((spec) => spec.key.apiKey === 1 && spec.key.timestamp === 1 && spec.name === 'events_apiKey_timestamp'));
   assert.deepEqual(db.collection('events').docs, docs);

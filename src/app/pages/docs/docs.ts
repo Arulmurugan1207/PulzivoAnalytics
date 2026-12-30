@@ -247,11 +247,11 @@ export class Docs implements OnInit, OnDestroy, AfterViewChecked {
     },
     {
       id: 'automatic-tracking', label: 'Automatic Tracking', icon: 'pi-chart-line', plan: 'free',
-      keywords: ['auto', 'automatic', 'page view', 'click', 'scroll', 'session', 'spa', 'route', 'navigation', 'pushstate', 'popstate', 'zero config']
+      keywords: ['auto', 'automatic', 'page view', 'click', 'scroll', 'session', 'spa', 'route', 'navigation', 'pushstate', 'popstate', 'zero config', 'signup_started', 'signup_start', 'signup_completed', 'signup_complete', 'event names']
     },
     {
       id: 'custom-events', label: 'Custom Events', icon: 'pi-bolt', plan: 'free',
-      keywords: ['track', 'event', 'custom', 'click', 'ecommerce', 'purchase', 'cart', 'identify', 'send', 'batch', 'trackevent', 'pulzivoanalytics', 'button', 'form']
+      keywords: ['track', 'event', 'custom', 'click', 'ecommerce', 'purchase', 'cart', 'identify', 'send', 'batch', 'trackevent', 'pulzivoanalytics', 'button', 'form', 'signup_started', 'signup_start', 'signup_completed', 'signup_complete']
     },
     {
       id: 'goals-revenue', label: 'Goals & Revenue', icon: 'pi-flag', plan: 'free',

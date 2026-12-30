@@ -11,7 +11,7 @@ Live URL: `https://pulzivo-analytics-api-167308220305.us-east1.run.app`. Tracker
 | Method | Path | Result |
 |--------|------|--------|
 | OPTIONS | `/analytics/log` | `204` + CORS |
-| POST | `/analytics/log` | `200` `{"status":"ok"}` |
+| POST | `/analytics/log` | `200` `{"status":"ok"}` after a successful save. `503` with `retry: true` when the database is missing or a write fails, so the tracker can retry. |
 | GET | `/analytics/log` | `404` |
 | GET | `/analytics/public-stats` | `200` `{ totalPageViews, scriptCopied }` |
 | GET | `/analytics/page-stats` | `200` per-path counters |
@@ -63,6 +63,27 @@ gcloud run deploy pulzivo-analytics-api \
 Do **not** deploy this image over Cloud Run service `analytics` (the marketing SPA).
 
 On startup the API calls `createIndex` for `{ apiKey: 1, timestamp: 1 }` (plus event name, createdAt, receivedAt, and session_id companions). Index creation does not update or delete event documents. Dashboard routes aggregate in Mongo; they no longer pull every matching event into Node.
+
+Ingest accepts an optional `event_id` (also `eventId`). Retries of the same id for one site are stored once. Trackers that send no id still insert every event. The unique index for that field is **not** created on startup. After #106 is merged, and before the API is deployed, the owner creates it:
+
+```bash
+MONGODB_URI=... MONGODB_DB=analytics node scripts/create-event-id-index.js --confirm
+```
+
+The script reads the database address from the environment, never prints it, and does nothing if `events_apiKey_event_id` already exists. It creates:
+
+```javascript
+db.events.createIndex(
+  { apiKey: 1, event_id: 1 },
+  {
+    name: 'events_apiKey_event_id',
+    unique: true,
+    partialFilterExpression: { event_id: { $type: 'string' } },
+  },
+)
+```
+
+Cost: the tracker id is 16 hex characters. Each new event grows by about 30 bytes. The partial unique index adds about 40–60 bytes per event that has an id. Rows without `event_id` are not indexed.
 
 CORS origins default in `server.js`. Extra origins can be added with `CORS_ORIGINS` (gcloud `^@^` delimiter). That variable does not remove `pulzivo.com` or localhost.
 

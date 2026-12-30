@@ -132,6 +132,29 @@ test('free-text search is bounded and reports the scan window', async () => {
   delete process.env.HISTORY_SEARCH_SCAN;
 });
 
+test('ingest stores history fields and the crawler flag through persistEvents', async () => {
+  await db.collection('events').deleteMany({});
+  await withServer(async (url) => {
+    const ingest = await fetch(`${url}/analytics/log?apiKey=${KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 Chrome/120.0.0.0' },
+      body: JSON.stringify([
+        { event_name: 'page_view', event_id: 'hist1', page: '/ingest', data: { page: '/ingest', country: 'Canada', device: 'mobile', userAgent: 'Mozilla/5.0 Chrome/120.0.0.0' } },
+        { event_name: 'page_view', event_id: 'bot1', page: '/bot', data: { page: '/bot', userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' } },
+      ]),
+    });
+    assert.equal(ingest.status, 200);
+  });
+  const human = await db.collection('events').findOne({ event_id: 'hist1' });
+  assert.equal(human.hist_page, '/ingest');
+  assert.equal(human.hist_country, 'Canada');
+  assert.equal(human.hist_device, 'Mobile');
+  const replay = await db.collection('events').countDocuments({ event_id: 'hist1' });
+  assert.equal(replay, 1);
+  const bot = await db.collection('events').findOne({ page: '/bot' });
+  assert.equal(bot, null);
+});
+
 test('history field backfill refuses to run without --confirm', () => {
   const script = path.join(__dirname, 'scripts', 'backfill-history-fields.js');
   const result = spawnSync(process.execPath, [script], {

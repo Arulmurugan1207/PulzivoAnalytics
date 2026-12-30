@@ -72,6 +72,19 @@
     "perplexity",
     "www.perplexity.ai"
   ],
+  "Claude": [
+    "claude",
+    "claude.ai",
+    "www.claude.ai"
+  ],
+  "Gemini": [
+    "gemini",
+    "gemini.google.com"
+  ],
+  "Copilot": [
+    "copilot",
+    "copilot.microsoft.com"
+  ],
   "Reddit": [
     "reddit",
     "old.reddit.com"
