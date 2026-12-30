@@ -45,6 +45,7 @@ const EVENT_INDEXES = [
   { key: { apiKey: 1, hist_country: 1, timestamp: -1, _id: -1 }, name: 'events_apiKey_hist_country_timestamp_desc' },
   { key: { apiKey: 1, hist_device_lc: 1, timestamp: -1, _id: -1 }, name: 'events_apiKey_hist_device_timestamp_desc' },
   { key: { apiKey: 1, timestamp: -1, _id: -1 }, name: 'events_apiKey_timestamp_desc' },
+  { key: { apiKey: 1, hist_ts: -1, _id: -1 }, name: 'events_apiKey_hist_ts' },
   { key: { apiKey: 1, createdAt: 1 }, name: 'events_apiKey_createdAt' },
   { key: { apiKey: 1, receivedAt: 1 }, name: 'events_apiKey_receivedAt' },
   { key: { apiKey: 1, session_id: 1, timestamp: 1 }, name: 'events_apiKey_session_timestamp' },

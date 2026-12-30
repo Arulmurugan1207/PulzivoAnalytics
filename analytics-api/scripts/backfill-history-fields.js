@@ -27,8 +27,8 @@ function eventsCollectionName() {
 
 async function backfillHistoryFields(col, { batchSize = BATCH } = {}) {
   const cursor = col.find(
-    { hist_page: { $exists: false } },
-    { projection: { page: 1, data: 1, country: 1, timezone: 1, timeZone: 1 } },
+    { $or: [{ hist_page: { $exists: false } }, { hist_ts: { $exists: false } }] },
+    { projection: { page: 1, data: 1, country: 1, timezone: 1, timeZone: 1, timestamp: 1, createdAt: 1, receivedAt: 1 } },
   );
   let scanned = 0;
   let updated = 0;
@@ -46,13 +46,14 @@ async function backfillHistoryFields(col, { batchSize = BATCH } = {}) {
     const fields = withHistoryFields(doc);
     batch.push({
       updateOne: {
-        filter: { _id: doc._id, hist_page: { $exists: false } },
+        filter: { _id: doc._id },
         update: {
           $set: {
             hist_page: fields.hist_page,
             hist_country: fields.hist_country,
             hist_device: fields.hist_device,
             hist_device_lc: fields.hist_device_lc,
+            hist_ts: fields.hist_ts,
           },
         },
       },

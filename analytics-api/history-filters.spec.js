@@ -155,6 +155,48 @@ test('ingest stores history fields and the crawler flag through persistEvents', 
   assert.equal(bot, null);
 });
 
+test('bounded search keeps the newest mixed timestamp matches', async () => {
+  await db.collection('events').deleteMany({});
+  await db.collection('users').deleteMany({});
+  await db.collection('api_keys').deleteMany({});
+  const now = Date.now();
+  const docs = [];
+  for (let i = 0; i < 8; i += 1) {
+    docs.push({
+      apiKey: KEY,
+      event_name: 'page_view',
+      page: `/old-${i}`,
+      user_id: `old${i}`,
+      session_id: `old${i}`,
+      timestamp: new Date(now - 86400000 - i * 1000),
+      is_crawler: false,
+      data: { page: `/old-${i}`, country: 'Canada', device: 'desktop', userAgent: 'Mozilla/5.0' },
+    });
+  }
+  for (let i = 0; i < 3; i += 1) {
+    docs.push({
+      apiKey: KEY,
+      event_name: 'page_view',
+      page: `/blog-${i}`,
+      user_id: `new${i}`,
+      session_id: `new${i}`,
+      timestamp: now - i * 1000,
+      is_crawler: false,
+      data: { page: `/blog-${i}`, country: 'Canada', device: 'desktop', userAgent: 'Mozilla/5.0' },
+    });
+  }
+  await db.collection('events').insertMany(docs);
+  const auth = await seedOwner(db, { apiKey: KEY });
+  process.env.HISTORY_SEARCH_SCAN = '5';
+  await withServer(async (url) => {
+    const found = await get(url, `/analytics/event-history?apiKey=${KEY}&page=1&limit=50&search=blog`, auth);
+    assert.equal(found.source, 'search');
+    assert.equal(found.body.total, 3);
+    assert.deepEqual(found.body.events.map((row) => row.page).sort(), ['/blog-0', '/blog-1', '/blog-2']);
+  });
+  delete process.env.HISTORY_SEARCH_SCAN;
+});
+
 test('history field backfill refuses to run without --confirm', () => {
   const script = path.join(__dirname, 'scripts', 'backfill-history-fields.js');
   const result = spawnSync(process.execPath, [script], {
@@ -183,6 +225,7 @@ test('history field backfill writes normalized fields and indexes exist', async 
   assert.equal(stored.hist_page, '/raw');
   assert.equal(stored.hist_country, 'Canada');
   assert.equal(stored.hist_device, 'Mobile');
+  assert.equal(typeof stored.hist_ts, 'number');
   const names = await ensureEventIndexes(db);
   assert.ok(EVENT_INDEXES.some((spec) => spec.name === 'events_apiKey_hist_page_timestamp'));
   assert.ok(names.includes('events_apiKey_event_timestamp'));

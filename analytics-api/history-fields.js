@@ -6,7 +6,7 @@
  * after the fields are backfilled.
  */
 
-const { TIMEZONE_COUNTRY, timezoneOf, deviceLabel, eventTime } = require('./query');
+const { TIMEZONE_COUNTRY, timezoneOf, deviceLabel, eventTime, toMs } = require('./query');
 
 function searchScanLimit() {
   const raw = Number.parseInt(process.env.HISTORY_SEARCH_SCAN, 10);
@@ -40,6 +40,7 @@ function withHistoryFields(event) {
     hist_country: historyCountry(event),
     hist_device: device,
     hist_device_lc: String(device).toLowerCase(),
+    hist_ts: toMs(eventTime(event)) || 0,
   };
 }
 
@@ -89,6 +90,34 @@ function docMatchesSearch(doc, search) {
   return historyHaystack(doc).includes(String(search).toLowerCase());
 }
 
+async function newestHistoryDocs(col, match, limit) {
+  const missing = await col.findOne(
+    match && Object.keys(match).length ? { $and: [match, { hist_ts: { $exists: false } }] } : { hist_ts: { $exists: false } },
+    { projection: { _id: 1 } },
+  );
+  if (!missing) {
+    return col.find(match).sort({ hist_ts: -1, _id: -1 }).limit(limit).toArray();
+  }
+  const typeFilters = [
+    { timestamp: { $type: 'date' } },
+    { timestamp: { $type: ['int', 'long', 'double', 'decimal'] } },
+    { timestamp: { $type: 'string' } },
+    { $or: [{ timestamp: { $exists: false } }, { timestamp: null }] },
+  ];
+  const parts = await Promise.all(typeFilters.map((typeMatch) => {
+    const filter = match && Object.keys(match).length ? { $and: [match, typeMatch] } : typeMatch;
+    const sort = typeMatch.timestamp && typeMatch.timestamp.$type === 'date'
+      ? { timestamp: -1, _id: -1 }
+      : typeMatch.timestamp && Array.isArray(typeMatch.timestamp.$type)
+        ? { timestamp: -1, _id: -1 }
+        : typeMatch.timestamp && typeMatch.timestamp.$type === 'string'
+          ? { timestamp: -1, _id: -1 }
+          : { createdAt: -1, receivedAt: -1, _id: -1 };
+    return col.find(filter).sort(sort).limit(limit).toArray();
+  }));
+  return sortHistoryDocs(parts.flat()).slice(0, limit);
+}
+
 function sortHistoryDocs(docs) {
   return docs.slice().sort((a, b) => {
     const tb = (eventTime(b) || new Date(0)).getTime();
@@ -108,4 +137,5 @@ module.exports = {
   historyHaystack,
   docMatchesSearch,
   sortHistoryDocs,
+  newestHistoryDocs,
 };

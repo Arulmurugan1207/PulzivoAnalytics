@@ -55,6 +55,7 @@ const {
   historyStoredMatch,
   docMatchesSearch,
   sortHistoryDocs,
+  newestHistoryDocs,
   withHistoryFields,
 } = require('./history-fields');
 
@@ -1029,10 +1030,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
       const stored = fieldsReady ? historyStoredMatch(query, EVENT_CATEGORIES) : {};
       const nameOnly = !fieldsReady ? historyStoredMatch({ eventType: query.eventType, categories: query.categories }, EVENT_CATEGORIES) : stored;
       const scanMatch = andMatch(match, fieldsReady ? stored : nameOnly);
-      const native = await datesAreNative(col, apiKey);
-      const scanned = native
-        ? await col.find(scanMatch).sort({ timestamp: -1, _id: -1 }).limit(scanLimit + 1).toArray()
-        : sortHistoryDocs(await col.find(scanMatch).limit(scanLimit + 1).toArray());
+      const scanned = await newestHistoryDocs(col, scanMatch, scanLimit + 1);
       const truncated = scanned.length > scanLimit;
       const window = scanned.slice(0, scanLimit).filter((doc) => {
         if (!fieldsReady && needsStoredFields) {
