@@ -65,11 +65,19 @@ async function historyFieldsReady(col, apiKey) {
   const hit = historyFieldMemo.get(apiKey);
   if (hit && hit.expires > Date.now()) return hit.ready;
   const missing = await col.findOne(
-    { apiKey, hist_page: { $exists: false } },
+    {
+      apiKey,
+      $or: [
+        { hist_page: { $exists: false } },
+        { hist_ts: { $exists: false } },
+        { hist_country: { $exists: false } },
+        { hist_device_lc: { $exists: false } },
+      ],
+    },
     { projection: { _id: 1 } },
   );
   const ready = !missing;
-  historyFieldMemo.set(apiKey, { ready, expires: Date.now() + 60000 });
+  historyFieldMemo.set(apiKey, { ready, expires: Date.now() + (ready ? 300000 : 15000) });
   return ready;
 }
 
@@ -561,6 +569,15 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
       const apiKey = requireApiKey(req, res);
       if (!apiKey) return;
       const route = req.route && req.route.path;
+      const remote = String(req.socket && req.socket.remoteAddress || '');
+      const loopback = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+      // In-process snapshot compute has no dashboard JWT. Honour that token
+      // before the login check. External callers are not loopback, so a copied
+      // header cannot skip auth.
+      if (snapshotToken && loopback && req.get('X-Internal-Snapshot') === snapshotToken) {
+        req.internalSnapshot = true;
+        if (req.get('X-Snapshot-Refresh') === '1') req.skipSnapshot = true;
+      }
       if (RAW_EVENT_ROUTES.has(route) && !req.internalSnapshot) {
         const login = await requireDashboardLogin(req, res, db, apiKey);
         if (!login) return;
@@ -568,12 +585,6 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
       }
       const rules = await loadExclusionRules(db, apiKey, { keysCollection: process.env.API_KEYS_COLLECTION || 'api_keys' });
       const exclusion = exclusionMatch(rules);
-      const remote = String(req.socket && req.socket.remoteAddress || '');
-      const loopback = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
-      if (snapshotToken && loopback && req.get('X-Internal-Snapshot') === snapshotToken) {
-        req.internalSnapshot = true;
-        if (req.get('X-Snapshot-Refresh') === '1') req.skipSnapshot = true;
-      }
       const snapshotQuery = { ...(req.query || {}) };
       const useSnapshot = snapshotsEnabled(db) && req.method === 'GET' && snapshotEligible(route, snapshotQuery);
       const readSnapshotNow = useSnapshot && !req.skipSnapshot;
@@ -703,7 +714,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
 
   app.get('/analytics/metrics', guarded(async (req, res, apiKey, col) => {
     const livePromise = aggregate(col, liveVisitorsPipeline(apiKey));
-    if (!snapshotsEnabled(req.reportDb) && allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
       const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
       if (merged) {
         const live = await livePromise;
@@ -720,14 +731,24 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
 
   app.get('/analytics/metrics-comparison', guarded(async (req, res, apiKey, col) => {
     const prev = previousRange(req);
-    const [currentRows, prevRows] = await Promise.all([
-      aggregate(col, coreMetricsPipeline(composeMatch(apiKey, req))),
-      prev
-        ? aggregate(col, coreMetricsPipeline(composeMatch(apiKey, reqWithRange(prev.start, prev.end))))
-        : Promise.resolve(null),
-    ]);
-    const current = shapeCoreMetrics(currentRows[0], 0);
-    const previous = prevRows ? shapeCoreMetrics(prevRows[0], 0) : {};
+    let current;
+    let previous;
+    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+      const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
+      if (merged) current = shapeCoreMetrics(metricsFacet(merged), 0);
+    }
+    if (!current) {
+      const [currentRows, prevRows] = await Promise.all([
+        aggregate(col, coreMetricsPipeline(composeMatch(apiKey, req))),
+        prev
+          ? aggregate(col, coreMetricsPipeline(composeMatch(apiKey, reqWithRange(prev.start, prev.end))))
+          : Promise.resolve(null),
+      ]);
+      current = shapeCoreMetrics(currentRows[0], 0);
+      previous = prevRows ? shapeCoreMetrics(prevRows[0], 0) : {};
+    } else {
+      previous = {};
+    }
     return res.json({
       current,
       previous,
@@ -753,7 +774,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
   app.get('/analytics/top-pages', guarded(async (req, res, apiKey, col) => {
     const page = clampInt(req.query.page, 1, 1, 10000);
     const limit = clampInt(req.query.limit, 10, 1, 100);
-    if (!snapshotsEnabled(req.reportDb) && allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
       const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
       if (merged) return res.json(shapeTopPages(mergeTopPageRows(merged.topPageRows), page, limit));
     }
@@ -902,7 +923,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
   }));
 
   app.get('/analytics/session-stats', guarded(async (req, res, apiKey, col) => {
-    if (!snapshotsEnabled(req.reportDb) && allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
       const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
       if (merged) {
         return res.json(shapeSessionStats({
@@ -918,7 +939,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
 
   app.get('/analytics/entry-pages', guarded(async (req, res, apiKey, col) => {
     const limit = clampInt(req.query.limit, 10, 1, 100);
-    if (!snapshotsEnabled(req.reportDb) && allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
       const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
       if (merged) return res.json(shapeRankedPages(rankPages(merged.sessionRows, 'entryPage'), limit, 'entrances'));
     }
@@ -928,7 +949,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
 
   app.get('/analytics/exit-pages', guarded(async (req, res, apiKey, col) => {
     const limit = clampInt(req.query.limit, 10, 1, 100);
-    if (!snapshotsEnabled(req.reportDb) && allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
       const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
       if (merged) return res.json(shapeRankedPages(rankPages(merged.sessionRows, 'exitPage'), limit, 'exits'));
     }
@@ -949,7 +970,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
   }));
 
   app.get('/analytics/events-breakdown', guarded(async (req, res, apiKey, col) => {
-    if (!snapshotsEnabled(req.reportDb) && allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
       const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
       if (merged) {
         return res.json(shapeEventsBreakdown(breakdownFacet(merged), {
@@ -1007,11 +1028,25 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
           return { eventTypes: snap.body.eventTypes || [], filterOptions: snap.body.filterOptions };
         }
       }
+      if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+        const rolled = await loadHistoryRollup(col, req.reportDb, apiKey, req.reportExclusion);
+        if (rolled) {
+          return shapeHistoryOptions({
+            eventTypes: (rolled.eventTypes || []).map((value) => ({ _id: value })),
+            countries: (rolled.countries || []).map((value) => ({ _id: value })),
+            devices: (rolled.devices || []).map((value) => ({ _id: value })),
+            pages: (rolled.pages || []).map((value) => ({ _id: value })),
+          });
+        }
+      }
       const pipeline = fieldsReady ? eventHistoryStoredOptionsPipeline(match) : eventHistoryOptionsPipeline(match);
       const optionRows = await aggregate(col, pipeline);
       return shapeHistoryOptions(optionRows[0] || {});
     };
-    const pageByIndex = async (filter) => {
+    const pageByIndex = async (filter, ready) => {
+      if (ready) {
+        return col.find(filter).sort({ hist_ts: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray();
+      }
       const native = await datesAreNative(col, apiKey);
       if (native) {
         return col.find(filter).sort({ timestamp: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray();
@@ -1060,7 +1095,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
       const stored = unfiltered ? {} : historyStoredMatch(query, EVENT_CATEGORIES);
       const filter = andMatch(match, stored);
       const [pageRows, counted, options] = await Promise.all([
-        pageByIndex(filter),
+        pageByIndex(filter, fieldsReady),
         col.countDocuments(filter),
         loadOptions(),
       ]);

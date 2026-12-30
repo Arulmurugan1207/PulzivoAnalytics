@@ -52,8 +52,10 @@ function startOfUtcDay(day) {
 }
 
 function scopeKey(exclusion) {
-  if (!exclusion || !Object.keys(exclusion).length) return 'none';
-  return JSON.stringify(exclusion);
+  const raw = !exclusion || !Object.keys(exclusion).length ? 'none' : JSON.stringify(exclusion);
+  // Prefix the version so the previous revision, which keys only by apiKey+scope+day,
+  // keeps writing its own documents and cannot overwrite this version.
+  return `v${ROLLUP_VERSION}:${raw}`;
 }
 
 function allTimeRequest(req) {
@@ -71,9 +73,17 @@ async function ensureRollupIndexes(db) {
     { apiKey: 1, scope: 1, day: 1 },
     { unique: true, name: 'report_days_site_scope_day' },
   );
+  await rollupCol(db).createIndex(
+    { apiKey: 1, scope: 1, day: 1, version: 1 },
+    { unique: true, name: 'report_days_site_scope_day_version' },
+  );
   await db.collection(`${ROLLUP_COLLECTION}_sessions`).createIndex(
     { apiKey: 1, scope: 1, id: 1 },
     { unique: true, name: 'report_sessions_site_scope_id' },
+  );
+  await db.collection(`${ROLLUP_COLLECTION}_sessions`).createIndex(
+    { apiKey: 1, scope: 1, version: 1, id: 1 },
+    { unique: true, name: 'report_sessions_site_scope_version_id' },
   );
 }
 
@@ -328,7 +338,7 @@ function closedDayMatch(apiKey, day) {
 async function writeDay(db, apiKey, scope, day, doc) {
   const builtAt = new Date();
   await rollupCol(db).updateOne(
-    { apiKey, scope, day },
+    { apiKey, scope, day, version: ROLLUP_VERSION },
     {
       $set: {
         ...doc,
@@ -411,7 +421,7 @@ async function ensureClosedDays(col, db, apiKey, exclusion) {
     const missing = days.filter((item) => !have.has(item));
     if (missing.length) await rebuildClosedDays(col, db, apiKey, scope, missing);
     await stateCol(db).updateOne(
-      { apiKey, scope },
+      { apiKey, scope, version: ROLLUP_VERSION },
       { $set: { apiKey, scope, version: ROLLUP_VERSION, complete: true, builtAt: new Date() } },
       { upsert: true },
     );
@@ -794,16 +804,17 @@ async function loadAllTimeFresh(col, db, apiKey, exclusion) {
     slim.sessions = [];
     slim.sessionSummary = mergedClosed.sessions;
     await totalsCol(db).updateOne(
-      { apiKey, scope },
+      { apiKey, scope, version: ROLLUP_VERSION },
       { $set: { apiKey, scope, version: ROLLUP_VERSION, builtAt: new Date(), merged: slim } },
       { upsert: true },
     );
     const sessions = db.collection(`${ROLLUP_COLLECTION}_sessions`);
-    await sessions.deleteMany({ apiKey, scope });
+    await sessions.deleteMany({ apiKey, scope, version: ROLLUP_VERSION });
     if (sessionRows.length) {
       await sessions.insertMany(sessionRows.map((row) => ({
         apiKey,
         scope,
+        version: ROLLUP_VERSION,
         id: row.id,
         start: row.start,
         end: row.end,
@@ -819,8 +830,8 @@ async function loadAllTimeFresh(col, db, apiKey, exclusion) {
   }
   const today = await loadToday(col, apiKey);
   const closedSessions = await db.collection(`${ROLLUP_COLLECTION}_sessions`).find(
-    { apiKey, scope },
-    { projection: { _id: 0, apiKey: 0, scope: 0 } },
+    { apiKey, scope, version: ROLLUP_VERSION },
+    { projection: { _id: 0, apiKey: 0, scope: 0, version: 0 } },
   ).toArray();
   return mergeStored({ ...totals.merged, sessions: closedSessions }, today);
 }
@@ -882,6 +893,7 @@ async function backfillReportDays(db, { apiKey } = {}) {
 
 module.exports = {
   ROLLUP_COLLECTION,
+  ROLLUP_VERSION,
   rollupsEnabled,
   allTimeRequest,
   scopeKey,
