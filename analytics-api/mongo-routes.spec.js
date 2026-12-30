@@ -151,7 +151,15 @@ test('event-history page queries stay limited to the requested page size', async
     collection(name) {
       const col = db.collection(name);
       return {
-        find: (...args) => col.find(...args),
+        find: (...args) => {
+          const cursor = col.find(...args);
+          const limit = cursor.limit.bind(cursor);
+          cursor.limit = (n) => {
+            limits.push(n);
+            return limit(n);
+          };
+          return cursor;
+        },
         findOne: (...args) => col.findOne(...args),
         countDocuments: (...args) => col.countDocuments(...args),
         insertMany: (...args) => col.insertMany(...args),
