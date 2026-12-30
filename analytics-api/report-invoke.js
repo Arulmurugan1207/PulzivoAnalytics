@@ -33,18 +33,26 @@ function invokeReport(app, { path, query, headers = {} }) {
       else if (typeof cb === 'function') cb();
       return true;
     };
+    res.on('error', reject);
+    const finish = (value) => {
+      socket.destroy();
+      resolve(value);
+    };
+    const fail = (err) => {
+      socket.destroy();
+      reject(err);
+    };
     res.end = (chunk, encoding, cb) => {
       if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding));
       if (typeof encoding === 'function') encoding();
       else if (typeof cb === 'function') cb();
-      resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') });
+      finish({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') });
       return res;
     };
-    res.on('error', reject);
     try {
       app.handle(req, res);
     } catch (err) {
-      reject(err);
+      fail(err);
     }
   });
 }

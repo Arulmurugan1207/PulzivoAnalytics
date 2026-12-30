@@ -1251,10 +1251,13 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
     const timer = setInterval(() => {
       res.write(': heartbeat\n\n');
     }, 15000);
-    req.on('close', () => {
+    if (typeof timer.unref === 'function') timer.unref();
+    const stop = () => {
       clearInterval(timer);
-      res.end();
-    });
+      if (!res.writableEnded) res.end();
+    };
+    req.on('close', stop);
+    res.on('close', stop);
   }));
 }
 
