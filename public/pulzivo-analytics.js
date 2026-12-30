@@ -18,6 +18,7 @@
 
 (function(window) {
   'use strict';
+  try {
   // Loaded twice (e.g. two script tags)? Keep the first copy so listeners never double up.
   if (window.PulzivoAnalytics && window.PulzivoAnalytics.__pz) return;
 
@@ -210,7 +211,16 @@
     if (!u) return null;
     try {
       const x = new URL(u, window.location.href);
-      return redact(/^https?:$/.test(x.protocol) ? x.origin + x.pathname : x.protocol);
+      if (!/^https?:$/.test(x.protocol)) return redact(x.protocol);
+      let out = x.origin + x.pathname;
+      const host = x.hostname.replace(/^www\./, '');
+      // YouTube watch URLs keep only v=; youtu.be / shorts / embed keep the id in the path.
+      if ((host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com' || host === 'youtu.be') &&
+          x.pathname === '/watch') {
+        const id = x.searchParams.get('v');
+        if (id) out += '?v=' + encodeURIComponent(id);
+      }
+      return redact(out);
     } catch (e) {
       return null;
     }
@@ -514,6 +524,7 @@
 
   // Queue event
   function queueEvent(eventName, data = {}) {
+    try {
     syncOwnerMode();
     // Opted out / DNT, site owner, known crawler, or no valid API key: send nothing.
     if (isOptedOut() || isOwner || isKnownCrawler() ||
@@ -598,6 +609,7 @@
 
     const event = {
       event_name: eventName,
+      event_id: generateUUID().replace(/-/g, '').slice(0, 16),
       user_id: userId,
       user_email: userEmail || undefined,
       data: eventData,
@@ -613,6 +625,7 @@
     if (config.debug) {
       console.log(`[Analytics] Event "${eventName}":`, data);
     }
+    } catch (e) {}
   }
 
   function postEvents(events, keepalive) {
@@ -798,6 +811,10 @@
   }
 
   let navKey = '';
+  let pendingNav = false;
+  function pageIsShown() {
+    return document.prerendering !== true && document.visibilityState !== 'hidden';
+  }
   const SEARCH_PARAMS = ['q', 's', 'query', 'search'];
   // Site search term from the URL (?q=, ?s=, ?query=, ?search= or data-search-params).
   function searchTerm() {
@@ -838,17 +855,24 @@
   }
   // Called for history pushState/replaceState, popstate, hashchange and bfcache restores.
   function onNav() {
-    const k = navKeyNow();
-    if (k === navKey) return;
-    navKey = k;
-    // Capture UTMs before the router strips them; wait a tick for document.title.
-    const attribution = captureAttributionNow();
-    emitExit();
-    newView();
-    setTimeout(() => {
-      queueEvent('page_view', { attribution: attribution });
-      afterView();
-    }, 50);
+    try {
+      if (!pageIsShown()) {
+        pendingNav = true;
+        return;
+      }
+      pendingNav = false;
+      const k = navKeyNow();
+      if (k === navKey) return;
+      navKey = k;
+      // Capture UTMs before the router strips them; wait a tick for document.title.
+      const attribution = captureAttributionNow();
+      emitExit();
+      newView();
+      setTimeout(() => {
+        queueEvent('page_view', { attribution: attribution });
+        afterView();
+      }, 50);
+    } catch (e) {}
   }
 
   // Optional modules (public/pulzivo-analytics-extras.js), loaded on demand. Errors thrown
@@ -896,6 +920,7 @@
 
   // Setup automatic tracking
   function setupAutomaticTracking() {
+    try {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
     // Track page load time
@@ -931,7 +956,11 @@
         runHide(false);
       } else {
         visibleSince = Date.now();
+        if (pendingNav) onNav();
       }
+    });
+    document.addEventListener('prerenderingchange', () => {
+      if (pendingNav) onNav();
     });
     window.addEventListener('pagehide', () => runHide(true));
     // bfcache restore: the page comes back without reloading the script.
@@ -1079,12 +1108,14 @@
     } else {
       newView();
     }
+    } catch (e) {}
   }
 
   // Public API
   const Analytics = {
     // Initialize the analytics
     init: function(options = {}) {
+      try {
       if (isInitialized) {
         if (config.debug) console.warn('[Analytics] Already initialized');
         return;
@@ -1154,7 +1185,8 @@
       fetchPlanFromApi().then(() => {
         planLoaded = true;
         setupAutomaticTracking();
-      });
+      }).catch(() => {});
+      } catch (e) {}
     },
 
     // Mark the current user as the site owner — all tracking is suppressed.
@@ -1530,5 +1562,6 @@
   } else if (window.AnalyticsConfig) {
     Analytics.init(window.AnalyticsConfig);
   }
+  } catch (e) {}
 
 })(typeof window !== 'undefined' ? window : {});

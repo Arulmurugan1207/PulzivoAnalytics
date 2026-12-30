@@ -428,6 +428,83 @@ test('automated browsers (webdriver, no languages, jsdom) send nothing', async (
   }
 });
 
+test('background and prerendered pages count once when first shown', async () => {
+  const hidden = createBrowser({ url: 'https://site.test/later', hidden: true });
+  await hidden.load();
+  await hidden.flush();
+  assert.equal(hidden.sent.filter((e) => e.event_name === 'page_view').length, 0);
+  hidden.show();
+  await hidden.settle();
+  await hidden.flush();
+  assert.equal(hidden.sent.filter((e) => e.event_name === 'page_view').length, 1);
+  hidden.hide();
+  hidden.show();
+  await hidden.settle();
+  await hidden.flush();
+  assert.equal(hidden.sent.filter((e) => e.event_name === 'page_view').length, 1);
+
+  const pre = createBrowser({ url: 'https://site.test/pre', prerendering: true });
+  await pre.load();
+  await pre.flush();
+  assert.equal(pre.sent.filter((e) => e.event_name === 'page_view').length, 0);
+  pre.activatePrerender();
+  await pre.settle();
+  await pre.flush();
+  assert.equal(pre.sent.filter((e) => e.event_name === 'page_view').length, 1);
+});
+
+test('YouTube outbound links keep only the video id', async () => {
+  const b = createBrowser();
+  await b.load();
+  const hrefs = [
+    'https://www.youtube.com/watch?v=dQw4w9wgGcQ&list=PLxx&t=12',
+    'https://youtu.be/dQw4w9wgGcQ?t=12',
+    'https://www.youtube.com/shorts/dQw4w9wgGcQ?feature=share',
+    'https://www.youtube.com/embed/dQw4w9wgGcQ?rel=0',
+  ];
+  for (const href of hrefs) b.document.dispatch('click', { target: link(href) });
+  b.document.dispatch('click', { target: link('https://other.example/page?ref=me') });
+  await b.flush();
+  const urls = b.sent.filter((e) => e.event_name === 'outbound_click').map((e) => e.data.url);
+  assert.deepEqual(urls, [
+    'https://www.youtube.com/watch?v=dQw4w9wgGcQ',
+    'https://youtu.be/dQw4w9wgGcQ',
+    'https://www.youtube.com/shorts/dQw4w9wgGcQ',
+    'https://www.youtube.com/embed/dQw4w9wgGcQ',
+    'https://other.example/page',
+  ]);
+});
+
+test('events carry an id and a retry reuses it', async () => {
+  const b = createBrowser({ failPosts: 1 });
+  await b.load();
+  await b.flush();
+  assert.ok(b.failed.length >= 1);
+  const firstIds = b.failed.map((e) => e.event_id);
+  assert.ok(firstIds.every((id) => typeof id === 'string' && id.length === 16));
+  await b.flush();
+  const sentIds = b.sent.map((e) => e.event_id);
+  assert.deepEqual(sentIds.slice(0, firstIds.length), firstIds);
+  assert.equal(new Set(sentIds).size, sentIds.length);
+});
+
+test('a tracker fault does not throw into the page', async () => {
+  const b = createBrowser();
+  await b.load();
+  Object.defineProperty(b.document, 'title', { configurable: true, get() { throw new Error('broken title'); } });
+  assert.doesNotThrow(() => b.api().trackEvent('custom_ok', { n: 1 }));
+  assert.doesNotThrow(() => b.history.pushState({}, '', '/still-works'));
+});
+
+test('docs list automatic and recommended event names including both signup spellings', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src/app/pages/docs/docs.html'), 'utf8');
+  for (const name of ['page_view', 'signup_started', 'signup_completed', 'signup_complete']) {
+    assert.match(html, new RegExp(name));
+  }
+});
+
 test('core tracker stays <= 9 KB gzip (level 9 and CDN-like level 1); extras is separate', () => {
   const fs = require('node:fs');
   const zlib = require('node:zlib');

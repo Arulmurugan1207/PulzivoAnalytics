@@ -410,7 +410,10 @@
         <p class="lead">Zero-code analytics for common user interactions.</p>
 
         <h3>Page View Tracking</h3>
-        <p>Page views, session duration, and engagement are tracked automatically.</p>
+        <p>Page views, session duration, and engagement are tracked automatically. A page opened in a background tab, or prerendered, is counted once when it first becomes visible.</p>
+
+        <h3>Event names</h3>
+        <p>Automatic events include <code>page_view</code>, <code>click</code>, <code>outbound_click</code>, <code>file_download</code>, <code>scroll_depth</code>, <code>page_exit</code>, <code>site_search</code>, and <code>not_found</code>. Recommended custom names are <code>signup_started</code> and <code>signup_completed</code>. The name <code>signup_complete</code> also works and is counted as a conversion.</p>
 
         <h3>Click Tracking</h3>
         <p>Add <code>data-click</code> attributes to elements:</p>
@@ -440,6 +443,7 @@
           </button>
         </div>
         <p class="lead">Track custom user actions and business events.</p>
+        <p>Use stable names such as <code>signup_started</code> and <code>signup_completed</code>. <code>signup_complete</code> is accepted as the same conversion.</p>
 
         <h3>Simple PulzivoAnalytics() API</h3>
         <p>Use the convenient functional API for cleaner code:</p>

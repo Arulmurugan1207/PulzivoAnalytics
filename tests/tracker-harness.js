@@ -30,8 +30,9 @@ function emitter() {
   };
 }
 
-function createBrowser({ url = 'https://site.test/', plan = 'enterprise', ua, dnt, gpc, meta = {}, local, session, languages, webdriver } = {}) {
+function createBrowser({ url = 'https://site.test/', plan = 'enterprise', ua, dnt, gpc, meta = {}, local, session, languages, webdriver, hidden, prerendering, failPosts = 0 } = {}) {
   const sent = []; // every event delivered, in order
+  const failed = [];
   const beacons = [];
   const fetches = [];
   let loc = new URL(url);
@@ -41,7 +42,8 @@ function createBrowser({ url = 'https://site.test/', plan = 'enterprise', ua, dn
   }
   const win = emitter();
   const doc = emitter();
-  doc.visibilityState = 'visible';
+  doc.visibilityState = hidden || prerendering ? 'hidden' : 'visible';
+  doc.prerendering = !!prerendering;
   Object.defineProperty(doc, 'hidden', { get: () => doc.visibilityState === 'hidden' });
   doc.title = 'Test';
   doc.referrer = '';
@@ -83,6 +85,11 @@ function createBrowser({ url = 'https://site.test/', plan = 'enterprise', ua, dn
     fetches.push({ url: String(u), opts });
     if (String(u).includes('/validate')) {
       return { ok: true, status: 200, json: async () => ({ plan }) };
+    }
+    if (failPosts > 0) {
+      failPosts -= 1;
+      if (opts.body) failed.push(...JSON.parse(opts.body));
+      return { ok: false, status: 503, json: async () => ({ status: 'error', retry: true }) };
     }
     if (opts.body) for (const ev of JSON.parse(opts.body)) sent.push(ev);
     return { ok: true, status: 200, json: async () => ({ status: 'ok' }) };
@@ -132,7 +139,7 @@ function createBrowser({ url = 'https://site.test/', plan = 'enterprise', ua, dn
     }
   }
   return {
-    window, document: doc, history, sent, beacons, fetches, scripts,
+    window, document: doc, history, sent, failed, beacons, fetches, scripts,
     load() { vm.runInContext(SRC, context); return settle(); },
     settle,
     perf(type, entries) { (observers[type] || []).forEach((cb) => cb({ getEntries: () => entries })); },
@@ -140,7 +147,8 @@ function createBrowser({ url = 'https://site.test/', plan = 'enterprise', ua, dn
     names: () => sent.map((e) => e.event_name),
     async flush() { await window.PulzivoAnalytics.sendBatch(); await settle(); },
     hide() { doc.visibilityState = 'hidden'; doc.dispatch('visibilitychange'); },
-    show() { doc.visibilityState = 'visible'; doc.dispatch('visibilitychange'); },
+    show() { doc.visibilityState = 'visible'; doc.prerendering = false; doc.dispatch('visibilitychange'); },
+    activatePrerender() { doc.prerendering = false; doc.visibilityState = 'visible'; doc.dispatch('prerenderingchange'); },
     goto(u) { loc = new URL(u, loc.href); },
   };
 }
