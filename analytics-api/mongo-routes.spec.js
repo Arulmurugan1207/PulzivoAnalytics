@@ -494,3 +494,69 @@ test('real Mongo dashboard login refuses missing, bad, expired, and deleted acco
     assert.equal(JSON.stringify(deleted.body).includes(String(deletedId)), false);
   });
 });
+
+test('real Mongo crawler flag matches the old user-agent filter and ingest stores it', async () => {
+  const { isCrawlerUserAgent, eventUserAgent } = require('./bots');
+  const { backfillIsCrawler } = require('./scripts/backfill-is-crawler');
+  await db.collection('events').deleteMany({});
+  await db.collection('users').deleteMany({});
+  await db.collection('api_keys').deleteMany({});
+  const rows = [
+    { ua: 'Mozilla/5.0 (compatible; Googlebot/2.1)', field: 'userAgent' },
+    { ua: 'Mozilla/5.0 (Linux; Android 12; CUBOT P50) Chrome/120.0.0.0', field: 'userAgent' },
+    { ua: null, field: null },
+    { ua: 'Mozilla/5.0 Chrome/120.0.0.0', field: 'userAgent' },
+    { ua: 'Mozilla/5.0 (compatible; bingbot/2.0)', field: 'ua' },
+  ].map((row, index) => ({
+    apiKey: KEY,
+    event_name: 'page_view',
+    user_id: `u${index}`,
+    session_id: `s${index}`,
+    page: `/${index}`,
+    timestamp: new Date(),
+    data: {
+      page: `/${index}`,
+      ...(row.field ? { [row.field]: row.ua } : {}),
+    },
+  }));
+  await db.collection('events').insertMany(rows);
+
+  const oldKept = rows.filter((row) => !isCrawlerUserAgent(eventUserAgent(row))).length;
+  const first = await backfillIsCrawler(db.collection('events'), { batchSize: 2 });
+  assert.equal(first.matched, 2);
+  assert.equal(first.updated, 2);
+  const second = await backfillIsCrawler(db.collection('events'), { batchSize: 2 });
+  assert.equal(second.updated, 0);
+
+  const flagged = await db.collection('events').find({ is_crawler: true }).toArray();
+  assert.equal(flagged.length, 2);
+  for (const doc of flagged) {
+    assert.equal(doc.event_name, 'page_view');
+    assert.equal(Object.keys(doc).includes('page'), true);
+  }
+  const kept = await db.collection('events').countDocuments({ apiKey: KEY, is_crawler: { $ne: true } });
+  assert.equal(kept, oldKept);
+
+  await withServer(async (url) => {
+    const metrics = await (await fetch(`${url}/analytics/metrics?apiKey=${KEY}`)).json();
+    assert.equal(metrics.totalPageViews, oldKept);
+
+    const ingest = await fetch(`${url}/analytics/log?apiKey=${KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 Chrome/120.0.0.0' },
+      body: JSON.stringify([
+        { event_name: 'page_view', page: '/ua-bot', data: { page: '/ua-bot', ua: 'Mozilla/5.0 (compatible; Googlebot/2.1)' } },
+        { event_name: 'page_view', page: '/cubot', data: { page: '/cubot', userAgent: 'Mozilla/5.0 (Linux; Android 12; CUBOT P50) Chrome/120.0.0.0' } },
+        { event_name: 'page_view', page: '/human', data: { page: '/human', userAgent: 'Mozilla/5.0 Chrome/120.0.0.0' } },
+      ]),
+    });
+    assert.equal(ingest.status, 200);
+  });
+
+  const uaBot = await db.collection('events').findOne({ page: '/ua-bot' });
+  assert.equal(uaBot.is_crawler, true);
+  const cubot = await db.collection('events').findOne({ page: '/cubot' });
+  assert.equal(cubot.is_crawler, undefined);
+  const human = await db.collection('events').findOne({ page: '/human' });
+  assert.equal(human.is_crawler, undefined);
+});

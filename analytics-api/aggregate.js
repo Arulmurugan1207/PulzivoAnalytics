@@ -1304,6 +1304,13 @@ function eventHistoryPagePipeline(match, { skip, limit, clientMatch }) {
 }
 
 function eventHistoryCountPipeline(match, clientMatch) {
+  // Unfiltered totals do not need page, country, or search fields.
+  if (!clientMatch || !Object.keys(clientMatch).length) {
+    return [
+      { $match: match },
+      { $count: 'n' },
+    ];
+  }
   return [
     { $match: match },
     ...historyNormalizeStages(),

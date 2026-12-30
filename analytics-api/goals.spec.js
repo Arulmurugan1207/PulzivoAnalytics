@@ -70,8 +70,8 @@ test('GET /analytics/goal-conversion is scoped to the api key and rejects a miss
     ev('goal', { goal: 'signup', timestamp: now - day }, 's1'),
     ev('page_view', { page: '/', timestamp: now - 10 * day, attribution: { utm_source: 'google', landing_page: '/' } }, 'old'),
     ev('goal', { goal: 'signup', timestamp: now - 10 * day }, 'old'),
-    ev('page_view', { page: '/', timestamp: now - day, userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' }, 'bot'),
-    ev('goal', { goal: 'signup', timestamp: now - day, userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' }, 'bot'),
+    { ...ev('page_view', { page: '/', timestamp: now - day, userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' }, 'bot'), is_crawler: true },
+    { ...ev('goal', { goal: 'signup', timestamp: now - day, userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1)' }, 'bot'), is_crawler: true },
     { ...ev('page_view', { timestamp: now - day }, 'x'), apiKey: 'OTHER' },
     { ...ev('goal', { goal: 'signup', timestamp: now - day }, 'x'), apiKey: 'OTHER' },
   ];

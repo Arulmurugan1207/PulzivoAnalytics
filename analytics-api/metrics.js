@@ -25,7 +25,6 @@ const {
   reqWithRange,
 } = require('./query');
 const { loadExclusionRules, exclusionMatch } = require('./owner-exclusion');
-const { CRAWLER_UA_PATTERN } = require('./bots');
 const { registerGoalRoutes } = require('./goals');
 const { loadImprovements } = require('./improve');
 const { maskEvent, maskResponse, maskAddress, safeLogValue, mergeTopPageRows, mergeCountRows } = require('./mask-secrets');
@@ -51,33 +50,13 @@ function withExclusion(col, exclusion) {
   };
 }
 
-/** Mongo $expr equivalent of isCrawlerUserAgent, including the Cubot exception. */
-function mongoNotCrawler() {
-  return {
-    $expr: {
-      $not: {
-        $regexMatch: {
-          input: {
-            $replaceAll: {
-              input: { $toLower: { $ifNull: ['$data.userAgent', { $ifNull: ['$data.ua', ''] }] } },
-              find: 'cubot',
-              replacement: '',
-            },
-          },
-          regex: CRAWLER_UA_PATTERN,
-          options: 'i',
-        },
-      },
-    },
-  };
-}
-
 /**
  * Reports skip crawlers and owner-excluded people. Rows stay in the database.
- * The memory test double uses `$notCrawler`, which matches() understands.
+ * A missing is_crawler field is not a crawler, so the flag must be backfilled
+ * before this filter replaces the old user-agent expression.
  */
 function reportScope(col, exclusion) {
-  const crawler = Array.isArray(col.docs) ? { $notCrawler: true } : mongoNotCrawler();
+  const crawler = { is_crawler: { $ne: true } };
   const parts = [crawler];
   if (exclusion && Object.keys(exclusion).length) parts.push(exclusion);
   return withExclusion(col, parts.length === 1 ? parts[0] : { $and: parts });

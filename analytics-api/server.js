@@ -17,7 +17,7 @@ const rateLimit = require('express-rate-limit');
 const { MongoClient } = require('mongodb');
 const { buildDateFilter, toDate, mergeUtmAttribution, withDerivedCountry } = require('./query');
 const { registerMetricRoutes } = require('./metrics');
-const { isCrawlerUserAgent, createRateGuard } = require('./bots');
+const { isCrawlerUserAgent, withCrawlerFlag, createRateGuard } = require('./bots');
 const { loadExclusionRules, isExcludedEvent } = require('./owner-exclusion');
 const { ensureEventIndexes } = require('./indexes');
 const { maskEvent, maskAddress, maskResponse, safeLogValue } = require('./mask-secrets');
@@ -400,11 +400,11 @@ function createApp(options = {}) {
     if (db && events.length) {
       try {
         const now = new Date();
-        const docs = events.map(withDerivedCountry).map((event) => maskEvent({
+        const docs = events.map(withDerivedCountry).map((event) => withCrawlerFlag(maskEvent({
           ...event,
           receivedAt: now,
           createdAt: event.createdAt ? new Date(event.createdAt) : now,
-        }));
+        })));
         await db.collection(eventsCollectionName()).insertMany(docs, { ordered: false });
       } catch (err) {
         // Ingest stays 200 like AE analytics — do not fail the tracker on a write error.
