@@ -7,6 +7,7 @@ const { MongoClient } = require('mongodb');
 const { createApp } = require('./server');
 const { seedOwner } = require('./test-auth');
 const { acquireLease, refreshSnapshots } = require('./report-snapshots');
+const { invokeReport } = require('./report-invoke');
 
 const KEY_A = 'pz_snap_site_a';
 const KEY_B = 'pz_snap_site_b';
@@ -198,6 +199,78 @@ test('only one instance holds the refresher lease', async () => {
   assert.equal(first, true);
   assert.equal(second, false);
   assert.equal(again, true);
+});
+
+test('rollup, raw, and snapshot conversion rates agree for form_submit and signup_complete', async () => {
+  await db.collection('events').deleteMany({});
+  await db.collection('report_snapshots').deleteMany({});
+  await db.collection('report_days').deleteMany({});
+  await db.collection('report_days_state').deleteMany({});
+  await db.collection('report_days_totals').deleteMany({});
+  await db.collection('report_days_sessions').deleteMany({});
+  await db.collection('users').deleteMany({});
+  await db.collection('api_keys').deleteMany({});
+  const day = 86400000;
+  const today = new Date();
+  today.setUTCHours(15, 0, 0, 0);
+  const yesterday = new Date(today.getTime() - day);
+  const older = new Date(today.getTime() - 3 * day);
+  const row = (extra) => ({
+    apiKey: KEY_A,
+    event_name: extra.event_name || 'page_view',
+    user_id: extra.user_id,
+    session_id: extra.session_id,
+    page: '/',
+    timestamp: extra.timestamp,
+    createdAt: extra.timestamp,
+    receivedAt: extra.timestamp,
+    is_crawler: false,
+    data: { page: '/', userAgent: 'Mozilla/5.0', user_id: extra.user_id, session_id: extra.session_id },
+  });
+  await db.collection('events').insertMany([
+    row({ timestamp: older, user_id: 'u1', session_id: 's1' }),
+    row({ timestamp: older, user_id: 'u1', session_id: 's1', event_name: 'form_submit' }),
+    row({ timestamp: yesterday, user_id: 'u2', session_id: 's2' }),
+    row({ timestamp: yesterday, user_id: 'u2', session_id: 's2', event_name: 'signup_complete' }),
+    row({ timestamp: today, user_id: 'u3', session_id: 's3' }),
+    row({ timestamp: today, user_id: 'u4', session_id: 's4' }),
+    row({ timestamp: today, user_id: 'u4', session_id: 's4', event_name: 'signup_start' }),
+  ]);
+  await db.collection('api_keys').insertOne({ apiKey: KEY_A, plan: 'pro', isActive: true });
+  await withServer(async (url) => {
+    process.env.REPORT_SNAPSHOTS = '0';
+    process.env.REPORT_ROLLUPS = '0';
+    const raw = await get(url, `/analytics/metrics?apiKey=${KEY_A}`);
+    process.env.REPORT_ROLLUPS = '1';
+    const rolled = await get(url, `/analytics/metrics?apiKey=${KEY_A}`);
+    process.env.REPORT_SNAPSHOTS = '1';
+    await db.collection('report_snapshots').deleteMany({});
+    const miss = await get(url, `/analytics/metrics?apiKey=${KEY_A}`);
+    const snap = await get(url, `/analytics/metrics?apiKey=${KEY_A}`);
+    assert.equal(raw.body.uniqueVisitors, 4);
+    assert.equal(raw.body.conversionRate, 50);
+    assert.equal(rolled.body.conversionRate, raw.body.conversionRate);
+    assert.ok(await db.collection('report_days').countDocuments({ apiKey: KEY_A }) >= 1);
+    assert.equal(miss.body.conversionRate, raw.body.conversionRate);
+    assert.equal(snap.source, 'snapshot');
+    assert.equal(snap.body.conversionRate, raw.body.conversionRate);
+  });
+  process.env.REPORT_SNAPSHOTS = '1';
+  process.env.REPORT_ROLLUPS = '1';
+});
+
+test('snapshot refresh computes reports in process', async () => {
+  await db.collection('events').deleteMany({});
+  await db.collection('events').insertOne(event(KEY_A, { page: '/in-process' }));
+  const app = createApp({ db, reportCacheTtlMs: 0, snapshotToken: 'snap-token' });
+  const result = await invokeReport(app, {
+    path: '/analytics/metrics',
+    query: { apiKey: KEY_A },
+    headers: { 'X-Internal-Snapshot': 'snap-token', 'X-Snapshot-Refresh': '1' },
+  });
+  assert.equal(result.status, 200);
+  const body = JSON.parse(result.body);
+  assert.equal(body.totalPageViews, 1);
 });
 
 test('event history snapshot still requires dashboard login', async () => {

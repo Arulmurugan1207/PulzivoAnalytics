@@ -356,6 +356,7 @@ test('real Mongo insights, page-stats, ingest, and realtime stay masked', async 
     const reader = realtime.body.getReader();
     const { value } = await reader.read();
     await reader.cancel();
+    await realtime.body.cancel().catch(() => {});
     const text = new TextDecoder().decode(value);
     assert.equal(text.includes(TOKEN_A), false, text);
     assert.equal(text.includes(TOKEN_B), false, text);

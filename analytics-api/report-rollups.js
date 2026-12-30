@@ -30,7 +30,7 @@ const {
 const { PAGE_VIEW_EVENTS } = require('./query');
 const { SYSTEM_EVENTS, CLICK_EVENTS } = require('./query');
 
-const ROLLUP_VERSION = 3;
+const ROLLUP_VERSION = 4;
 const ROLLUP_COLLECTION = process.env.REPORT_DAYS_COLLECTION || 'report_days';
 
 function realMongo(db) {

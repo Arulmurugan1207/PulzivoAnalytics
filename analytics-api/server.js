@@ -24,6 +24,7 @@ const { ensureEventIndexes } = require('./indexes');
 const { persistEvents, lookupStoredEventIds, idKey } = require('./ingest');
 const { ensureRollupIndexes } = require('./report-rollups');
 const { ensureSnapshotIndexes, startSnapshotRefresher } = require('./report-snapshots');
+const { invokeReport } = require('./report-invoke');
 const { maskEvent, maskAddress, maskResponse, safeLogValue } = require('./mask-secrets');
 const { withHistoryFields } = require('./history-fields');
 
@@ -626,10 +627,16 @@ async function start() {
   });
   if (db) {
     startSnapshotRefresher(db, async ({ apiKey, path, query }) => {
-      const url = new URL(path, `http://127.0.0.1:${port}`);
-      for (const [key, value] of Object.entries(query || {})) url.searchParams.set(key, String(value));
-      if (!url.searchParams.get('apiKey')) url.searchParams.set('apiKey', apiKey);
-      await fetch(url, { headers: { 'X-Internal-Snapshot': snapshotToken, 'X-Snapshot-Refresh': '1' } });
+      const result = await invokeReport(app, {
+        path,
+        query: { ...(query || {}), apiKey },
+        headers: { 'X-Internal-Snapshot': snapshotToken, 'X-Snapshot-Refresh': '1' },
+      });
+      if (result.status !== 200) {
+        const err = new Error(`snapshot compute failed status=${result.status}`);
+        err.cause = result.body.slice(0, 180);
+        throw err;
+      }
     });
   }
   const shutdown = async () => {

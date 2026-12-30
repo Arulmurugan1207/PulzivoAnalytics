@@ -250,7 +250,8 @@ function startSnapshotRefresher(db, compute) {
     const warm = !warmed;
     warmed = true;
     refreshSnapshots(db, { compute, warm }).catch((err) => {
-      console.error('[analytics-api] snapshot refresh failed', err && err.message ? err.message : err);
+      const cause = err && err.cause ? (err.cause.code || err.cause.message || String(err.cause)) : '';
+      console.error('[analytics-api] snapshot refresh failed', err && err.message ? err.message : err, cause);
     });
   };
   tick();

@@ -12,6 +12,7 @@ const { backfillReportDays, ensureRollupIndexes } = require('../report-rollups')
 const { ensureEventIndexes } = require('../indexes');
 const { ensureSnapshotIndexes, refreshSnapshots } = require('../report-snapshots');
 const { createApp } = require('../server');
+const { invokeReport } = require('../report-invoke');
 const crypto = require('crypto');
 
 function mongoUri() {
@@ -43,20 +44,18 @@ async function main() {
     const result = await backfillReportDays(db);
     const snapshotToken = crypto.randomBytes(16).toString('hex');
     const app = createApp({ db, reportCacheTtlMs: 0, snapshotToken });
-    const server = app.listen(0, '127.0.0.1');
-    await new Promise((resolve) => server.once('listening', resolve));
-    const { port } = server.address();
     const warmed = await refreshSnapshots(db, {
       force: true,
       owner: `backfill-${process.pid}`,
       compute: async ({ apiKey, path, query }) => {
-        const url = new URL(path, `http://127.0.0.1:${port}`);
-        for (const [key, value] of Object.entries(query || {})) url.searchParams.set(key, String(value));
-        url.searchParams.set('apiKey', apiKey);
-        await fetch(url, { headers: { 'X-Internal-Snapshot': snapshotToken, 'X-Snapshot-Refresh': '1' } });
+        const result = await invokeReport(app, {
+          path,
+          query: { ...(query || {}), apiKey },
+          headers: { 'X-Internal-Snapshot': snapshotToken, 'X-Snapshot-Refresh': '1' },
+        });
+        if (result.status !== 200) throw new Error(`snapshot compute failed status=${result.status}`);
       },
     });
-    await new Promise((resolve) => server.close(resolve));
     console.log(`sites=${result.sites} built=${result.built} days=${result.days} snapshots=${warmed.refreshed} ms=${Date.now() - started}`);
   } finally {
     await client.close();
