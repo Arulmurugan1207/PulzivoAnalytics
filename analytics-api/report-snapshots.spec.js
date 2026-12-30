@@ -56,6 +56,13 @@ async function get(url, path, headers) {
   return { status: res.status, body: await res.json(), source: res.headers.get('x-report-source') };
 }
 
+async function clearRollups() {
+  await db.collection('report_days').deleteMany({});
+  await db.collection('report_days_state').deleteMany({});
+  await db.collection('report_days_totals').deleteMany({});
+  await db.collection('report_days_sessions').deleteMany({});
+}
+
 before(async () => {
   mongod = await MongoMemoryServer.create();
   client = new MongoClient(mongod.getUri());
@@ -72,6 +79,7 @@ test('snapshot matches the raw report for each dashboard report and range', asyn
   await db.collection('events').deleteMany({});
   await db.collection('report_snapshots').deleteMany({});
   await db.collection('api_keys').deleteMany({});
+  await clearRollups();
   const now = new Date();
   await db.collection('events').insertMany([
     event(KEY_A, { timestamp: now, page: '/a', user_id: 'a1', session_id: 'sa' }),
@@ -129,6 +137,7 @@ test('snapshot matches the raw report for each dashboard report and range', asyn
 test('one site cannot read another site snapshot', async () => {
   await db.collection('events').deleteMany({});
   await db.collection('report_snapshots').deleteMany({});
+  await clearRollups();
   await db.collection('events').insertMany([
     event(KEY_A, { page: '/only-a', user_id: 'a' }),
     event(KEY_B, { page: '/only-b', user_id: 'b' }),
@@ -148,6 +157,7 @@ test('plan is part of the snapshot key', async () => {
   await db.collection('events').deleteMany({});
   await db.collection('report_snapshots').deleteMany({});
   await db.collection('api_keys').deleteMany({});
+  await clearRollups();
   await db.collection('events').insertOne(event(KEY_A, { page: '/plan' }));
   await db.collection('api_keys').insertOne({ apiKey: KEY_A, plan: 'pro', isActive: true });
   await withServer(async (url) => {
@@ -165,6 +175,7 @@ test('refresh updates a snapshot after new events', async () => {
   await db.collection('report_snapshots').deleteMany({});
   await db.collection('report_snapshot_leases').deleteMany({});
   await db.collection('api_keys').deleteMany({});
+  await clearRollups();
   await db.collection('events').insertOne(event(KEY_A, { page: '/before', user_id: 'u1' }));
   await db.collection('api_keys').insertOne({ apiKey: KEY_A, plan: 'pro', isActive: true });
   const token = 'snap-token';
@@ -261,6 +272,7 @@ test('rollup, raw, and snapshot conversion rates agree for form_submit and signu
 
 test('snapshot refresh computes reports in process', async () => {
   await db.collection('events').deleteMany({});
+  await clearRollups();
   await db.collection('events').insertOne(event(KEY_A, { page: '/in-process' }));
   const app = createApp({ db, reportCacheTtlMs: 0, snapshotToken: 'snap-token' });
   const result = await invokeReport(app, {
@@ -275,10 +287,111 @@ test('snapshot refresh computes reports in process', async () => {
 
 test('event history snapshot still requires dashboard login', async () => {
   await db.collection('events').deleteMany({});
+  await clearRollups();
   await db.collection('events').insertOne(event(KEY_A));
   await withServer(async (url) => {
     await get(url, `/analytics/metrics?apiKey=${KEY_A}`);
     const denied = await get(url, `/analytics/event-history?apiKey=${KEY_A}&page=1&limit=50`);
     assert.equal(denied.status, 401);
   });
+});
+
+test('internal snapshot token is honoured before the dashboard login check', async () => {
+  await db.collection('events').deleteMany({});
+  await clearRollups();
+  await db.collection('events').insertOne(event(KEY_A, { page: '/internal' }));
+  const app = createApp({ db, reportCacheTtlMs: 0, snapshotToken: 'snap-token' });
+  const internal = await invokeReport(app, {
+    path: '/analytics/event-history',
+    query: { apiKey: KEY_A, page: '1', limit: '50' },
+    headers: { 'X-Internal-Snapshot': 'snap-token', 'X-Snapshot-Refresh': '1' },
+  });
+  assert.equal(internal.status, 200);
+  const body = JSON.parse(internal.body);
+  assert.equal(body.total, 1);
+
+  await withServer(async (url) => {
+    const denied = await fetch(`${url}/analytics/event-history?apiKey=${KEY_A}&page=1&limit=50`);
+    assert.equal(denied.status, 401);
+    const wrong = await fetch(`${url}/analytics/event-history?apiKey=${KEY_A}&page=1&limit=50`, {
+      headers: { 'X-Internal-Snapshot': 'not-the-token' },
+    });
+    assert.equal(wrong.status, 401);
+  }, { snapshotToken: 'snap-token' });
+});
+
+test('snapshot refresh does not throw EPIPE', async () => {
+  await db.collection('events').deleteMany({});
+  await db.collection('report_snapshots').deleteMany({});
+  await db.collection('report_snapshot_leases').deleteMany({});
+  await db.collection('api_keys').deleteMany({});
+  await clearRollups();
+  await db.collection('events').insertOne(event(KEY_A, { page: '/epipe' }));
+  await db.collection('api_keys').insertOne({ apiKey: KEY_A, plan: 'pro', isActive: true });
+  const app = createApp({ db, reportCacheTtlMs: 0, snapshotToken: 'snap-token' });
+  const warmed = await refreshSnapshots(db, {
+    force: true,
+    warm: true,
+    owner: 'epipe-refresh',
+    compute: async ({ apiKey, path, query }) => {
+      const result = await invokeReport(app, {
+        path,
+        query: { ...(query || {}), apiKey },
+        headers: { 'X-Internal-Snapshot': 'snap-token', 'X-Snapshot-Refresh': '1' },
+      });
+      if (result.status !== 200) {
+        throw new Error(`snapshot compute failed status=${result.status} path=${path}`);
+      }
+    },
+  });
+  assert.ok(warmed.refreshed > 0);
+  const history = await db.collection('report_snapshots').findOne({ apiKey: KEY_A, route: '/analytics/event-history' });
+  assert.ok(history);
+  assert.equal(history.body.total, 1);
+});
+
+test('v3 and v4 rollups coexist without overwriting each other', async () => {
+  const { backfillReportDays, scopeKey, ROLLUP_VERSION } = require('./report-rollups');
+  await db.collection('events').deleteMany({});
+  await db.collection('report_days').deleteMany({});
+  await db.collection('report_days_state').deleteMany({});
+  await db.collection('report_days_totals').deleteMany({});
+  await db.collection('report_days_sessions').deleteMany({});
+  const yesterday = new Date(Date.now() - 86400000);
+  await db.collection('events').insertOne(event(KEY_A, { timestamp: yesterday, page: '/rolled' }));
+  const day = yesterday.toISOString().slice(0, 10);
+  await db.collection('report_days').insertOne({
+    apiKey: KEY_A,
+    scope: 'none',
+    day,
+    version: 3,
+    eventCount: 9,
+    marker: 'v3-keep',
+  });
+  await db.collection('report_days_state').insertOne({
+    apiKey: KEY_A,
+    scope: 'none',
+    version: 3,
+    complete: true,
+    marker: 'v3-state',
+  });
+  await backfillReportDays(db, { apiKey: KEY_A });
+  const v3 = await db.collection('report_days').findOne({ apiKey: KEY_A, version: 3, day });
+  const v4 = await db.collection('report_days').findOne({ apiKey: KEY_A, version: ROLLUP_VERSION, day });
+  assert.equal(v3.eventCount, 9);
+  assert.equal(v3.marker, 'v3-keep');
+  assert.equal(v3.scope, 'none');
+  assert.ok(v4);
+  assert.equal(v4.scope, scopeKey(null));
+  assert.notEqual(v4.scope, 'none');
+  await db.collection('report_days').updateOne(
+    { apiKey: KEY_A, scope: 'none', day },
+    { $set: { version: 3, eventCount: 4 } },
+  );
+  const v4After = await db.collection('report_days').findOne({ apiKey: KEY_A, version: ROLLUP_VERSION, day });
+  const v3After = await db.collection('report_days').findOne({ apiKey: KEY_A, version: 3, day });
+  assert.equal(v4After.eventCount, v4.eventCount);
+  assert.equal(v3After.eventCount, 4);
+  const state = await db.collection('report_days_state').findOne({ apiKey: KEY_A, version: 3 });
+  assert.equal(state.marker, 'v3-state');
 });

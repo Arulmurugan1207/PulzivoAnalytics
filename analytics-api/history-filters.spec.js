@@ -228,5 +228,8 @@ test('history field backfill writes normalized fields and indexes exist', async 
   assert.equal(typeof stored.hist_ts, 'number');
   const names = await ensureEventIndexes(db);
   assert.ok(EVENT_INDEXES.some((spec) => spec.name === 'events_apiKey_hist_page_timestamp'));
+  assert.ok(EVENT_INDEXES.some((spec) => spec.name === 'events_apiKey_hist_page_hist_ts'));
+  assert.ok(EVENT_INDEXES.some((spec) => spec.name === 'events_apiKey_hist_country_hist_ts'));
   assert.ok(names.includes('events_apiKey_event_timestamp'));
+  assert.ok(names.includes('events_apiKey_hist_page_hist_ts'));
 });

@@ -214,11 +214,32 @@ async function listWarmTargets(db) {
   return [...byKey.values()];
 }
 
+function yieldToLiveRequests() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+async function snapshotIsFresh(db, { apiKey, path, query, plan, now }) {
+  const doc = await snapshotCol(db).findOne({
+    apiKey,
+    route: path,
+    plan: plan || 'none',
+    query,
+  }, { projection: { refreshedAt: 1 } });
+  if (!doc || !doc.refreshedAt) return false;
+  return now.getTime() - new Date(doc.refreshedAt).getTime() < FRESH_MS;
+}
+
 async function refreshSnapshots(db, { compute, owner = `pid-${process.pid}`, now = new Date(), force = false, warm = true } = {}) {
   if (!snapshotsEnabled(db)) return { refreshed: 0, skipped: true };
   const leased = force || await acquireLease(db, owner, now);
   if (!leased) return { refreshed: 0, leased: false };
   let refreshed = 0;
+  const runOne = async (job) => {
+    if (!force && await snapshotIsFresh(db, { ...job, now })) return;
+    await compute(job);
+    refreshed += 1;
+    await yieldToLiveRequests();
+  };
   if (warm) {
     const targets = await listWarmTargets(db);
     const ranges = warmupQueries(now);
@@ -226,8 +247,7 @@ async function refreshSnapshots(db, { compute, owner = `pid-${process.pid}`, now
       for (const report of WARM_REPORTS) {
         for (const range of ranges) {
           const query = { apiKey: target.apiKey, ...report.query, ...range };
-          await compute({ apiKey: target.apiKey, path: report.path, query, plan: target.plan });
-          refreshed += 1;
+          await runOne({ apiKey: target.apiKey, path: report.path, query, plan: target.plan });
         }
       }
     }
@@ -237,8 +257,7 @@ async function refreshSnapshots(db, { compute, owner = `pid-${process.pid}`, now
     refreshedAt: { $lte: new Date(now.getTime() - 50 * 1000) },
   }).toArray();
   for (const doc of recent) {
-    await compute({ apiKey: doc.apiKey, path: doc.route, query: doc.query || { apiKey: doc.apiKey }, plan: doc.plan });
-    refreshed += 1;
+    await runOne({ apiKey: doc.apiKey, path: doc.route, query: doc.query || { apiKey: doc.apiKey }, plan: doc.plan });
   }
   return { refreshed, leased: true };
 }
@@ -246,12 +265,17 @@ async function refreshSnapshots(db, { compute, owner = `pid-${process.pid}`, now
 function startSnapshotRefresher(db, compute) {
   if (!snapshotsEnabled(db)) return null;
   let warmed = false;
+  let running = false;
   const tick = () => {
+    if (running) return;
+    running = true;
     const warm = !warmed;
     warmed = true;
     refreshSnapshots(db, { compute, warm }).catch((err) => {
       const cause = err && err.cause ? (err.cause.code || err.cause.message || String(err.cause)) : '';
       console.error('[analytics-api] snapshot refresh failed', err && err.message ? err.message : err, cause);
+    }).finally(() => {
+      running = false;
     });
   };
   tick();
