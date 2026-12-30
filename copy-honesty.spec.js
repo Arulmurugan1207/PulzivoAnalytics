@@ -147,7 +147,9 @@ test('prerendered pages render unique title, description and self canonical', ()
     titles.add(title);
     assert.match(html, new RegExp(`<link rel="canonical" href="${canonicalFor(page.path).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}">`));
     assert.equal((html.match(/<meta name="description"/g) || []).length, 1);
-    assert.doesNotMatch(html, /noindex/);
+    const robots = html.match(/<meta name="robots" content="([^"]*)">/);
+    assert.ok(robots, `${page.path || '/'} is missing a robots meta tag`);
+    assert.doesNotMatch(robots[1], /noindex/, `${page.path || '/'} robots meta must stay indexable`);
   }
 });
 

@@ -27,6 +27,25 @@ function isCrawlerUserAgent(ua) {
   return CRAWLER_UA.test(ua.replace(/cubot/gi, ''));
 }
 
+/** Prefer data.userAgent, then data.ua. Missing or non-string values are not crawlers. */
+function eventUserAgent(event) {
+  const data = event && typeof event.data === 'object' && event.data ? event.data : {};
+  if (typeof data.userAgent === 'string' && data.userAgent) return data.userAgent;
+  if (typeof data.ua === 'string' && data.ua) return data.ua;
+  return '';
+}
+
+/**
+ * Server-side crawler flag for a stored event. Sets is_crawler only when true.
+ * A missing field is treated as not a crawler by report filters.
+ * Shared by the current ingest path and by ingest.js after #106.
+ */
+function withCrawlerFlag(event) {
+  if (!event || typeof event !== 'object') return event;
+  if (!isCrawlerUserAgent(eventUserAgent(event))) return event;
+  return { ...event, is_crawler: true };
+}
+
 /**
  * Per-visitor event-rate guard (per instance, in memory). A real browser sends
  * a batch every few seconds; scripted traffic replaying one visitor ID sends
@@ -62,4 +81,11 @@ function createRateGuard({ limit = 300, windowMs = 60000, maxVisitors = 50000, n
   };
 }
 
-module.exports = { CRAWLER_UA_PATTERN, CRAWLER_UA, isCrawlerUserAgent, createRateGuard };
+module.exports = {
+  CRAWLER_UA_PATTERN,
+  CRAWLER_UA,
+  isCrawlerUserAgent,
+  eventUserAgent,
+  withCrawlerFlag,
+  createRateGuard,
+};
