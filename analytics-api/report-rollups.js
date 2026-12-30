@@ -3,11 +3,12 @@
 /**
  * Daily per-site summaries for all-time dashboard reads.
  *
- * Closed UTC days are stored in report_days. Today, and any event whose time
- * fields are not BSON dates, stay on the raw aggregation path. A date-range
- * request is not served from these rollups: the live date filter matches
- * timestamp, createdAt, or receivedAt, and a day bucket cannot reproduce that
- * union without changing the numbers.
+ * Closed UTC days are stored in report_days. Today stays on a raw query.
+ * Event time follows the raw path: timestamp, then createdAt, then receivedAt,
+ * accepting a Date, epoch milliseconds, epoch seconds, a numeric string, or an
+ * ISO string. A date-range request is not served from these rollups: the live
+ * date filter matches timestamp, createdAt, or receivedAt, and a day bucket
+ * cannot reproduce that union without changing the numbers.
  *
  * Unique visitors, conversions, engagement views, and sessions are merged by
  * id. They are not summed across days.
@@ -23,11 +24,13 @@ const {
   deviceExpr,
   pageExpr,
   eventTimeExpr,
+  titleStampExpr,
   viewKeyExpr,
 } = require('./aggregate');
+const { PAGE_VIEW_EVENTS } = require('./query');
 const { SYSTEM_EVENTS, CLICK_EVENTS } = require('./query');
 
-const ROLLUP_VERSION = 1;
+const ROLLUP_VERSION = 3;
 const ROLLUP_COLLECTION = process.env.REPORT_DAYS_COLLECTION || 'report_days';
 
 function realMongo(db) {
@@ -100,6 +103,7 @@ function buildPipeline(match) {
         _text: firstPresentString(['$data.text']),
         _view: viewKeyExpr(),
         _name: { $ifNull: ['$event_name', 'unknown'] },
+        _title: firstPresentString(['$data.page_title', '$data.title', '$page_title']),
       },
     },
     {
@@ -128,6 +132,19 @@ function buildPipeline(match) {
         views: [
           { $match: { _eng: 1 } },
           { $group: { _id: { day: '$_day', view: '$_view' }, scroll: { $max: '$_scroll' }, top: { $max: '$_top' } } },
+        ],
+        topViews: [
+          { $match: { event_name: { $in: [...PAGE_VIEW_EVENTS, 'page_exit'] } } },
+          { $addFields: { _tt: titleStampExpr() } },
+          {
+            $group: {
+              _id: { day: '$_day', page: '$_page', view: { $cond: [{ $eq: ['$_eng', 1] }, '$_view', null] } },
+              views: { $sum: '$_pv' },
+              scroll: { $max: '$_scroll' },
+              top: { $max: '$_top' },
+              tt: { $max: '$_tt' },
+            },
+          },
         ],
         sessions: [
           { $match: { _sid: { $nin: [null, ''] } } },
@@ -187,6 +204,7 @@ function emptyDay(day) {
     devices: [],
     pages: [],
     eventTypes: [],
+    topViews: [],
     views: [],
     sessions: [],
     names: {},
@@ -232,6 +250,16 @@ function foldBuild(facet) {
   for (const row of facet.views || []) {
     dayOf(row._id.day).views.push({ id: String(row._id.view), scroll: row.scroll, top: row.top });
   }
+  for (const row of facet.topViews || []) {
+    dayOf(row._id.day).topViews.push({
+      page: row._id.page,
+      view: row._id.view == null ? null : String(row._id.view),
+      views: row.views || 0,
+      scroll: row.scroll,
+      top: row.top,
+      tt: row.tt,
+    });
+  }
   for (const row of facet.sessions || []) {
     dayOf(row._id.day).sessions.push({
       id: row._id.sid,
@@ -266,48 +294,38 @@ function foldBuild(facet) {
   return byDay;
 }
 
-const nativeDateMemo = new Map();
-
-async function nativeDatesOnly(col, apiKey) {
-  const hit = nativeDateMemo.get(apiKey);
-  if (hit && hit.expires > Date.now()) return hit.native;
-  const odd = await col.findOne({
-    apiKey,
-    $or: [
-      { timestamp: { $exists: true, $not: { $type: 'date' } } },
-      { createdAt: { $exists: true, $not: { $type: 'date' } } },
-      { receivedAt: { $exists: true, $not: { $type: 'date' } } },
-    ],
-  }, { projection: { _id: 1 } });
-  const native = !odd;
-  nativeDateMemo.set(apiKey, { native, expires: Date.now() + 60000 });
-  return native;
+function rangeField(field, start, end) {
+  const startMs = start.getTime();
+  const endMs = end.getTime();
+  return [
+    { [field]: { $type: 'date', $gte: start, $lt: end } },
+    { [field]: { $type: 'number', $gte: startMs, $lt: endMs } },
+    { [field]: { $type: 'number', $gte: startMs / 1000, $lt: Math.min(endMs / 1000, 100000000000) } },
+    { [field]: { $type: 'string', $gte: start.toISOString(), $lt: end.toISOString() } },
+    { [field]: { $type: 'string', $regex: '^[0-9]+(\\.[0-9]+)?$' } },
+  ];
 }
 
 function closedDayMatch(apiKey, day) {
   const start = startOfUtcDay(day);
   const end = new Date(start.getTime() + 86400000);
+  const t = eventTimeExpr();
   return {
     apiKey,
-    $or: [
-      { timestamp: { $gte: start, $lt: end } },
-      { $and: [{ $or: [{ timestamp: { $exists: false } }, { timestamp: null }] }, { createdAt: { $gte: start, $lt: end } }] },
+    $and: [
       {
-        $and: [
-          { $or: [{ timestamp: { $exists: false } }, { timestamp: null }] },
-          { $or: [{ createdAt: { $exists: false } }, { createdAt: null }] },
-          { receivedAt: { $gte: start, $lt: end } },
+        $or: [
+          ...rangeField('timestamp', start, end),
+          { $and: [missingField('timestamp'), { $or: rangeField('createdAt', start, end) }] },
+          { $and: [missingField('timestamp'), missingField('createdAt'), { $or: rangeField('receivedAt', start, end) }] },
         ],
       },
+      { $expr: { $and: [{ $gte: [t, start] }, { $lt: [t, end] }] } },
     ],
   };
 }
 
-async function rebuildDay(col, db, apiKey, scope, day) {
-  const match = closedDayMatch(apiKey, day);
-  const rows = await aggregate(col, buildPipeline(match));
-  const folded = foldBuild(rows[0] || {});
-  const doc = folded.get(day) || emptyDay(day);
+async function writeDay(db, apiKey, scope, day, doc) {
   const builtAt = new Date();
   await rollupCol(db).updateOne(
     { apiKey, scope, day },
@@ -326,6 +344,19 @@ async function rebuildDay(col, db, apiKey, scope, day) {
   return doc;
 }
 
+async function rebuildDay(col, db, apiKey, scope, day) {
+  const rows = await aggregate(col, buildPipeline(closedDayMatch(apiKey, day)));
+  const folded = foldBuild(rows[0] || {});
+  return writeDay(db, apiKey, scope, day, folded.get(day) || emptyDay(day));
+}
+
+async function rebuildClosedDays(col, db, apiKey, scope, days) {
+  for (const day of days || []) {
+    if (!day || day === 'undated' || day >= utcDay()) continue;
+    await rebuildDay(col, db, apiKey, scope, day);
+  }
+}
+
 async function listClosedDays(col, apiKey) {
   const rows = await aggregate(col, [
     { $match: { apiKey } },
@@ -341,7 +372,13 @@ async function staleDays(col, apiKey, stored, fallbackBuiltAt) {
   if (!built.length && !fallbackBuiltAt) return [];
   const oldest = new Date(built.length ? Math.min(...built) : fallbackBuiltAt);
   const late = await col.find(
-    { apiKey, receivedAt: { $gt: oldest } },
+    {
+      apiKey,
+      $or: [
+        { receivedAt: { $gt: oldest } },
+        { receivedAt: { $type: ['number', 'string'] } },
+      ],
+    },
     { projection: { timestamp: 1, createdAt: 1, receivedAt: 1 } },
   ).toArray();
   const byDay = new Map(stored.map((row) => [row.day, new Date(row.builtAt).getTime()]));
@@ -352,7 +389,9 @@ async function staleDays(col, apiKey, stored, fallbackBuiltAt) {
     if (!when) continue;
     const day = utcDay(when);
     if (day >= utcDay()) continue;
-    const received = doc.receivedAt instanceof Date ? doc.receivedAt.getTime() : 0;
+    const { toDate } = require('./query');
+    const receivedAt = toDate(doc.receivedAt);
+    const received = receivedAt ? receivedAt.getTime() : 0;
     if (!byDay.has(day) || received > byDay.get(day)) stale.add(day);
   }
   return [...stale];
@@ -369,9 +408,8 @@ async function ensureClosedDays(col, db, apiKey, exclusion) {
   if (!state) {
     const days = await listClosedDays(col, apiKey);
     const have = new Set(stored.map((row) => row.day));
-    for (const day of days.filter((item) => !have.has(item))) {
-      await rebuildDay(col, db, apiKey, scope, day);
-    }
+    const missing = days.filter((item) => !have.has(item));
+    if (missing.length) await rebuildClosedDays(col, db, apiKey, scope, missing);
     await stateCol(db).updateOne(
       { apiKey, scope },
       { $set: { apiKey, scope, version: ROLLUP_VERSION, complete: true, builtAt: new Date() } },
@@ -380,7 +418,7 @@ async function ensureClosedDays(col, db, apiKey, exclusion) {
     stored = await rollupCol(db).find({ apiKey, scope, version: ROLLUP_VERSION }).toArray();
   }
   const stale = await staleDays(col, apiKey, stored, state && state.builtAt);
-  for (const day of stale) await rebuildDay(col, db, apiKey, scope, day);
+  if (stale.length) await rebuildClosedDays(col, db, apiKey, scope, stale);
   if (stale.length) {
     stored = await rollupCol(db).find({ apiKey, scope, version: ROLLUP_VERSION }).toArray();
   }
@@ -390,33 +428,86 @@ async function ensureClosedDays(col, db, apiKey, exclusion) {
   return closed;
 }
 
+function recentField(field, start) {
+  const ms = start.getTime();
+  const sec = ms / 1000;
+  return [
+    { [field]: { $type: 'date', $gte: start } },
+    { [field]: { $type: 'number', $gte: ms } },
+    { [field]: { $type: 'number', $gte: sec, $lt: 100000000000 } },
+    { [field]: { $type: 'string', $gte: start.toISOString() } },
+    { [field]: { $type: 'string', $regex: '^[0-9]+(\\.[0-9]+)?$' } },
+  ];
+}
+
+function missingField(field) {
+  return { $or: [{ [field]: { $exists: false } }, { [field]: null }] };
+}
+
 function todayMatch(apiKey) {
   const start = startOfUtcDay(utcDay());
   return {
     apiKey,
     $or: [
-      { timestamp: { $gte: start } },
-      { $and: [{ $or: [{ timestamp: { $exists: false } }, { timestamp: null }] }, { createdAt: { $gte: start } }] },
-      {
-        $and: [
-          { $or: [{ timestamp: { $exists: false } }, { timestamp: null }] },
-          { $or: [{ createdAt: { $exists: false } }, { createdAt: null }] },
-          { receivedAt: { $gte: start } },
-        ],
-      },
-      { $and: [
-        { $or: [{ timestamp: { $exists: false } }, { timestamp: null }] },
-        { $or: [{ createdAt: { $exists: false } }, { createdAt: null }] },
-        { $or: [{ receivedAt: { $exists: false } }, { receivedAt: null }] },
-      ] },
+      ...recentField('timestamp', start),
+      { $and: [missingField('timestamp'), { $or: recentField('createdAt', start) }] },
+      { $and: [missingField('timestamp'), missingField('createdAt'), { $or: recentField('receivedAt', start) }] },
+      { $and: [missingField('timestamp'), missingField('createdAt'), missingField('receivedAt')] },
     ],
+  };
+}
+
+async function loadHistoryRollup(col, db, apiKey, exclusion) {
+  if (!rollupsEnabled(db)) return null;
+  await ensureRollupIndexes(db);
+  const scope = scopeKey(exclusion);
+  await ensureClosedDays(col, db, apiKey, exclusion);
+  const closed = await rollupCol(db).find(
+    { apiKey, scope: scopeKey(exclusion), version: ROLLUP_VERSION, day: { $lt: utcDay() } },
+    { projection: { eventCount: 1, countries: 1, devices: 1, pages: 1, eventTypes: 1 } },
+  ).toArray();
+  const todayRows = await aggregate(col, [
+    { $match: todayMatch(apiKey) },
+    { $addFields: { _t: eventTimeExpr(), _page: pageExpr(), _country: countryExpr(), _device: deviceExpr() } },
+    { $match: { $or: [{ _t: null }, { _t: { $gte: startOfUtcDay(utcDay()) } }] } },
+    {
+      $group: {
+        _id: null,
+        eventCount: { $sum: 1 },
+        countries: { $addToSet: '$_country' },
+        devices: { $addToSet: '$_device' },
+        pages: { $addToSet: '$_page' },
+        eventTypes: { $addToSet: '$event_name' },
+      },
+    },
+  ]);
+  const today = todayRows[0] || { eventCount: 0, countries: [], devices: [], pages: [], eventTypes: [] };
+  const countries = new Set(today.countries || []);
+  const devices = new Set(today.devices || []);
+  const pages = new Set(today.pages || []);
+  const eventTypes = new Set(today.eventTypes || []);
+  let eventCount = today.eventCount || 0;
+  for (const day of closed) {
+    eventCount += day.eventCount || 0;
+    for (const value of day.countries || []) countries.add(value);
+    for (const value of day.devices || []) devices.add(value);
+    for (const value of day.pages || []) pages.add(value);
+    for (const value of day.eventTypes || []) eventTypes.add(value);
+  }
+  return {
+    eventCount,
+    countries: [...countries].filter((value) => value != null && value !== ''),
+    devices: [...devices].filter((value) => value != null && value !== ''),
+    pages: [...pages].filter((value) => value != null && value !== ''),
+    eventTypes: [...eventTypes].filter((value) => value != null && value !== ''),
   };
 }
 
 async function loadToday(col, apiKey) {
   const rows = await aggregate(col, buildPipeline(todayMatch(apiKey)));
   const folded = foldBuild(rows[0] || {});
-  return [...folded.values()];
+  const today = utcDay();
+  return [...folded.values()].filter((part) => part.day === today || part.day === 'undated');
 }
 
 function minKey(left, right) {
@@ -571,6 +662,40 @@ function mergeParts(parts) {
   let conversions = 0;
   for (const id of conversionUsers) if (pageViewUsers.has(id)) conversions += 1;
   const sessions = mergeSessions(parts);
+  const topViews = new Map();
+  for (const part of parts) {
+    for (const row of part.topViews || []) {
+      const key = `${row.page}\n${row.view == null ? '' : row.view}`;
+      const prev = topViews.get(key);
+      if (!prev) {
+        topViews.set(key, { ...row });
+        continue;
+      }
+      topViews.set(key, {
+        page: row.page,
+        view: row.view,
+        views: (prev.views || 0) + (row.views || 0),
+        scroll: prev.scroll == null ? row.scroll : (row.scroll == null ? prev.scroll : Math.max(prev.scroll, row.scroll)),
+        top: prev.top == null ? row.top : (row.top == null ? prev.top : Math.max(prev.top, row.top)),
+        tt: !prev.tt || (row.tt && String(row.tt) > String(prev.tt)) ? row.tt : prev.tt,
+      });
+    }
+  }
+  const topPages = new Map();
+  for (const row of topViews.values()) {
+    const prev = topPages.get(row.page) || { _id: row.page, views: 0, scrollSum: 0, scrollN: 0, timeSum: 0, timeN: 0, tt: null };
+    prev.views += row.views || 0;
+    if (row.scroll != null) {
+      prev.scrollSum += row.scroll;
+      prev.scrollN += 1;
+    }
+    if (row.top != null) {
+      prev.timeSum += row.top;
+      prev.timeN += 1;
+    }
+    if (row.tt && (!prev.tt || String(row.tt) > String(prev.tt))) prev.tt = row.tt;
+    topPages.set(row.page, prev);
+  }
   return {
     pageViews,
     scrollSum,
@@ -594,6 +719,8 @@ function mergeParts(parts) {
     pages: [...pages],
     eventTypes: [...eventTypes],
     eventCount: summary.total,
+    topViews: [...topViews.values()],
+    topPageRows: [...topPages.values()].filter((row) => row.views > 0).sort((a, b) => b.views - a.views || String(a._id).localeCompare(String(b._id))),
   };
 }
 
@@ -645,7 +772,6 @@ const mergedInflight = new Map();
 
 async function loadAllTime(col, db, apiKey, exclusion) {
   if (!rollupsEnabled(db)) return null;
-  if (!(await nativeDatesOnly(col, apiKey))) return null;
   const scope = scopeKey(exclusion);
   const memoKey = `${apiKey}|${scope}`;
   if (mergedInflight.has(memoKey)) return mergedInflight.get(memoKey);
@@ -722,6 +848,7 @@ function partsFromMerged(merged) {
     devices: merged.devices || [],
     pages: merged.pages || [],
     eventTypes: merged.eventTypes || [],
+    topViews: merged.topViews || [],
   };
 }
 
@@ -732,6 +859,7 @@ async function backfillReportDays(db, { apiKey } = {}) {
     ? [apiKey]
     : await events.distinct('apiKey');
   let built = 0;
+  let days = 0;
   for (const key of keys.filter(Boolean)) {
     const rules = await loadExclusionRules(db, key, { keysCollection: process.env.API_KEYS_COLLECTION || 'api_keys' });
     const exclusion = exclusionMatch(rules);
@@ -744,9 +872,12 @@ async function backfillReportDays(db, { apiKey } = {}) {
       aggregate: (pipeline = [], ...rest) => events.aggregate([{ $match: scope }, ...pipeline], ...rest),
     };
     const merged = await loadAllTime(col, db, key, exclusion);
-    if (merged) built += 1;
+    if (merged) {
+      built += 1;
+      days += await rollupCol(db).countDocuments({ apiKey: key, scope: scopeKey(exclusion), version: ROLLUP_VERSION });
+    }
   }
-  return { sites: keys.filter(Boolean).length, built };
+  return { sites: keys.filter(Boolean).length, built, days };
 }
 
 module.exports = {
@@ -756,10 +887,10 @@ module.exports = {
   scopeKey,
   ensureRollupIndexes,
   loadAllTime,
+  loadHistoryRollup,
   metricsFacet,
   breakdownFacet,
   rankPages,
   backfillReportDays,
-  nativeDatesOnly,
   utcDay,
 };
