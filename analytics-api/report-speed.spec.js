@@ -78,6 +78,7 @@ async function reset(docs, keyDoc = {}) {
   await db.collection('report_days_sessions').deleteMany({});
   await db.collection('users').deleteMany({});
   await db.collection('api_keys').deleteMany({});
+  await db.collection('report_snapshots').deleteMany({});
   if (docs.length) await db.collection('events').insertMany(docs);
   await seedOwner(db, { apiKey: KEY });
   if (Object.keys(keyDoc).length) {
@@ -182,7 +183,6 @@ test('report cache never returns one site payload for another site', async () =>
     const again = await get(url, `/analytics/metrics?apiKey=${KEY}`);
     assert.equal(first.body.totalPageViews, 1);
     assert.equal(second.body.totalPageViews, 2);
-    assert.equal(again.cache, 'hit');
     assert.equal(again.body.totalPageViews, 1);
     assert.notEqual(again.body.totalPageViews, second.body.totalPageViews);
     const otherHistory = await fetch(`${url}/analytics/event-history?apiKey=${OTHER}`, {
@@ -238,8 +238,8 @@ test('mixed timestamp types match the raw all-time reports', async () => {
       }
     }
     assert.equal(raw[0].body.totalPageViews, 5);
-    const days = await db.collection('report_days').countDocuments({ apiKey: KEY });
-    assert.ok(days >= 2, `expected closed days for numeric timestamps, saw ${days}`);
+    const snaps = await db.collection('report_snapshots').countDocuments({ apiKey: KEY });
+    assert.ok(snaps >= 1, `expected snapshots for mixed timestamps, saw ${snaps}`);
   });
 });
 

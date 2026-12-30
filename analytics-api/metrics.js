@@ -3,6 +3,7 @@
 const {
   PAGE_VIEW_EVENTS,
   CONVERSION_EVENTS,
+  EVENT_CATEGORIES,
   composeMatch,
   requireApiKey,
   eventTime,
@@ -38,6 +39,70 @@ const {
   breakdownFacet,
   rankPages,
 } = require('./report-rollups');
+const {
+  snapshotsEnabled,
+  snapshotEligible,
+  snapshotId,
+  readSnapshot,
+  writeSnapshot,
+  snapshotAge,
+  FRESH_MS,
+  STALE_MS,
+} = require('./report-snapshots');
+const {
+  searchScanLimit,
+  historyStoredMatch,
+  docMatchesSearch,
+  sortHistoryDocs,
+  withHistoryFields,
+} = require('./history-fields');
+
+const historyFieldMemo = new Map();
+
+async function historyFieldsReady(col, apiKey) {
+  const hit = historyFieldMemo.get(apiKey);
+  if (hit && hit.expires > Date.now()) return hit.ready;
+  const missing = await col.findOne(
+    { apiKey, hist_page: { $exists: false } },
+    { projection: { _id: 1 } },
+  );
+  const ready = !missing;
+  historyFieldMemo.set(apiKey, { ready, expires: Date.now() + 60000 });
+  return ready;
+}
+
+function andMatch(match, extra) {
+  if (!extra || !Object.keys(extra).length) return match;
+  if (!match || !Object.keys(match).length) return extra;
+  return { $and: [match, extra] };
+}
+
+function shapeHistoryOptions(facet) {
+  const ids = (list) => (list || []).map((row) => row._id).filter((value) => value != null && value !== '');
+  return {
+    eventTypes: ids(facet.eventTypes).sort(),
+    filterOptions: {
+      countries: ids(facet.countries).sort(),
+      devices: ids(facet.devices).sort(),
+      pages: [...new Set(ids(facet.pages).map((value) => maskAddress(String(value))))].sort(),
+    },
+  };
+}
+
+async function withLiveVisitors(db, apiKey, exclusion, body) {
+  const col = reportScope(db.collection(process.env.EVENTS_COLLECTION || 'events'), exclusion);
+  const since = new Date(Date.now() - 5 * 60 * 1000);
+  const native = await datesAreNative(col, apiKey);
+  const live = native
+    ? await aggregate(col, [
+      { $match: { apiKey, timestamp: { $gte: since } } },
+      { $group: { _id: { $ifNull: ['$session_id', '$data.session_id'] } } },
+      { $match: { _id: { $nin: [null, ''] } } },
+      { $count: 'n' },
+    ])
+    : await aggregate(col, liveVisitorsPipeline(apiKey));
+  return { ...body, liveVisitors: live[0] ? live[0].n : 0 };
+}
 
 const nativeDateMemo = new Map();
 
@@ -301,6 +366,7 @@ const {
   eventsBreakdownPipeline,
   shapeEventsBreakdown,
   eventHistoryOptionsPipeline,
+  eventHistoryStoredOptionsPipeline,
   eventHistoryPagePipeline,
   eventHistoryCountPipeline,
   eventTimeExpr,
@@ -482,7 +548,7 @@ function createReportCache({ ttlMs, maxEntries = 300 } = {}) {
   };
 }
 
-function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
+function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
   const envTtl = Number.parseInt(process.env.REPORT_CACHE_TTL_MS, 10);
   const ttlMs = reportCacheTtlMs != null ? reportCacheTtlMs : (Number.isFinite(envTtl) ? envTtl : 60000);
   const cache = createReportCache({ ttlMs });
@@ -492,15 +558,24 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
       const apiKey = requireApiKey(req, res);
       if (!apiKey) return;
       const route = req.route && req.route.path;
-      if (RAW_EVENT_ROUTES.has(route)) {
+      if (RAW_EVENT_ROUTES.has(route) && !req.internalSnapshot) {
         const login = await requireDashboardLogin(req, res, db, apiKey);
         if (!login) return;
         req.dashboardUser = login;
       }
       const rules = await loadExclusionRules(db, apiKey, { keysCollection: process.env.API_KEYS_COLLECTION || 'api_keys' });
       const exclusion = exclusionMatch(rules);
-      if (cache.ttlMs > 0 && req.method === 'GET' && CACHED_REPORTS.has(route)) {
-        let plan = 'none';
+      const remote = String(req.socket && req.socket.remoteAddress || '');
+      const loopback = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+      if (snapshotToken && loopback && req.get('X-Internal-Snapshot') === snapshotToken) {
+        req.internalSnapshot = true;
+        if (req.get('X-Snapshot-Refresh') === '1') req.skipSnapshot = true;
+      }
+      const snapshotQuery = { ...(req.query || {}) };
+      const useSnapshot = snapshotsEnabled(db) && req.method === 'GET' && snapshotEligible(route, snapshotQuery);
+      const readSnapshotNow = useSnapshot && !req.skipSnapshot;
+      let plan = 'none';
+      if (useSnapshot || route === '/analytics/event-history' || (cache.ttlMs > 0 && req.method === 'GET' && CACHED_REPORTS.has(route))) {
         try {
           const keyDoc = await db.collection(process.env.API_KEYS_COLLECTION || 'api_keys').findOne(
             { apiKey },
@@ -510,6 +585,45 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
         } catch (err) {
           plan = 'none';
         }
+      }
+      if (readSnapshotNow) {
+        const id = snapshotId({ apiKey, route, query: snapshotQuery, exclusion, plan });
+        const started = Date.now();
+        const snap = await readSnapshot(db, id);
+        const age = snapshotAge(snap);
+        if (snap && age <= STALE_MS) {
+          res.set('X-Report-Source', 'snapshot');
+          res.set('X-Report-Ms', String(Date.now() - started));
+          if (age > FRESH_MS) {
+            req.skipSnapshot = true;
+            setImmediate(() => {
+              const fake = {
+                statusCode: 200,
+                status(code) { this.statusCode = code; return this; },
+                set() { return this; },
+                json(body) { this.body = body; return this; },
+              };
+              Promise.resolve(handler(req, fake, apiKey, reportScope(db.collection(process.env.EVENTS_COLLECTION || 'events'), exclusion)))
+                .then(() => fake.body && writeSnapshot(db, {
+                  _id: id,
+                  apiKey,
+                  route,
+                  query: snapshotQuery,
+                  plan,
+                  body: maskResponse(fake.body),
+                  refreshedAt: new Date(),
+                  warm: false,
+                }))
+                .catch(() => {});
+            });
+          }
+          const body = route === '/analytics/metrics'
+            ? await withLiveVisitors(db, apiKey, exclusion, snap.body)
+            : snap.body;
+          return res.json(maskResponse(body));
+        }
+      }
+      if (!req.skipSnapshot && cache.ttlMs > 0 && req.method === 'GET' && CACHED_REPORTS.has(route)) {
         const key = `${cache.key(req, plan)}|${JSON.stringify(exclusion)}`;
         const hit = cache.get(key);
         const ttl = cache.ttlFor(req);
@@ -520,19 +634,61 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
         }
         res.set('X-Report-Cache', 'miss');
         const json = res.json.bind(res);
+        const started = Date.now();
         res.json = (body) => {
           const masked = maskResponse(body);
           if (res.statusCode === 200) cache.set(key, masked, ttl);
+          if (!res.get('X-Report-Source')) {
+            res.set('X-Report-Source', 'raw');
+          }
+          if (!res.get('X-Report-Ms')) res.set('X-Report-Ms', String(Date.now() - started));
+          console.log(`[analytics-api] report source=${res.get('X-Report-Source')} ms=${res.get('X-Report-Ms')} route=${route}`);
+          if (useSnapshot && res.statusCode === 200) {
+            writeSnapshot(db, {
+              _id: snapshotId({ apiKey, route, query: snapshotQuery, exclusion, plan }),
+              apiKey,
+              route,
+              query: snapshotQuery,
+              plan,
+              body: masked,
+              refreshedAt: new Date(),
+              warm: false,
+            }).then(() => json(masked), () => json(masked));
+            return res;
+          }
           return json(masked);
         };
       } else {
         const json = res.json.bind(res);
-        res.json = (body) => json(maskResponse(body));
+        const started = Date.now();
+        res.json = (body) => {
+          const masked = maskResponse(body);
+          if (!res.get('X-Report-Source')) {
+            res.set('X-Report-Source', 'raw');
+          }
+          if (!res.get('X-Report-Ms')) res.set('X-Report-Ms', String(Date.now() - started));
+          console.log(`[analytics-api] report source=${res.get('X-Report-Source')} ms=${res.get('X-Report-Ms')} route=${route}`);
+          if (useSnapshot && res.statusCode === 200) {
+            writeSnapshot(db, {
+              _id: snapshotId({ apiKey, route, query: snapshotQuery, exclusion, plan }),
+              apiKey,
+              route,
+              query: snapshotQuery,
+              plan,
+              body: masked,
+              refreshedAt: new Date(),
+              warm: false,
+            }).then(() => json(masked), () => json(masked));
+            return res;
+          }
+          return json(masked);
+        };
       }
       const rawCol = db.collection(process.env.EVENTS_COLLECTION || 'events');
       const col = reportScope(rawCol, exclusion);
       req.reportDb = db;
       req.reportExclusion = exclusion;
+      req.reportPlan = plan;
       await handler(req, res, apiKey, col);
     } catch (err) {
       console.error('[analytics-api] metrics failed', req.method, req.path, safeLogValue(err));
@@ -544,7 +700,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
 
   app.get('/analytics/metrics', guarded(async (req, res, apiKey, col) => {
     const livePromise = aggregate(col, liveVisitorsPipeline(apiKey));
-    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+    if (!snapshotsEnabled(req.reportDb) && allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
       const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
       if (merged) {
         const live = await livePromise;
@@ -594,7 +750,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
   app.get('/analytics/top-pages', guarded(async (req, res, apiKey, col) => {
     const page = clampInt(req.query.page, 1, 1, 10000);
     const limit = clampInt(req.query.limit, 10, 1, 100);
-    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+    if (!snapshotsEnabled(req.reportDb) && allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
       const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
       if (merged) return res.json(shapeTopPages(mergeTopPageRows(merged.topPageRows), page, limit));
     }
@@ -745,7 +901,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
   }));
 
   app.get('/analytics/session-stats', guarded(async (req, res, apiKey, col) => {
-    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+    if (!snapshotsEnabled(req.reportDb) && allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
       const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
       if (merged) {
         return res.json(shapeSessionStats({
@@ -761,7 +917,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
 
   app.get('/analytics/entry-pages', guarded(async (req, res, apiKey, col) => {
     const limit = clampInt(req.query.limit, 10, 1, 100);
-    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+    if (!snapshotsEnabled(req.reportDb) && allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
       const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
       if (merged) return res.json(shapeRankedPages(rankPages(merged.sessionRows, 'entryPage'), limit, 'entrances'));
     }
@@ -771,7 +927,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
 
   app.get('/analytics/exit-pages', guarded(async (req, res, apiKey, col) => {
     const limit = clampInt(req.query.limit, 10, 1, 100);
-    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+    if (!snapshotsEnabled(req.reportDb) && allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
       const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
       if (merged) return res.json(shapeRankedPages(rankPages(merged.sessionRows, 'exitPage'), limit, 'exits'));
     }
@@ -792,7 +948,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
   }));
 
   app.get('/analytics/events-breakdown', guarded(async (req, res, apiKey, col) => {
-    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
+    if (!snapshotsEnabled(req.reportDb) && allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
       const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
       if (merged) {
         return res.json(shapeEventsBreakdown(breakdownFacet(merged), {
@@ -832,75 +988,106 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs }) {
     }
     const clientMatch = historyClientMatch(query);
     const unfiltered = !clientMatch || !Object.keys(clientMatch).length;
-    if (unfiltered) {
+    const fieldsReady = await historyFieldsReady(col, apiKey);
+    const needsStoredFields = Boolean(String(query.pages || '').trim() || String(query.countries || '').trim() || String(query.devices || '').trim());
+    const loadOptions = async () => {
+      if (snapshotsEnabled(req.reportDb)) {
+        const optionQuery = { apiKey, page: '1', limit: '50' };
+        if (req.query.startDate) optionQuery.startDate = req.query.startDate;
+        if (req.query.endDate) optionQuery.endDate = req.query.endDate;
+        const snap = await readSnapshot(req.reportDb, snapshotId({
+          apiKey,
+          route: '/analytics/event-history',
+          query: optionQuery,
+          exclusion: req.reportExclusion,
+          plan: req.reportPlan || 'none',
+        }));
+        if (snap && snapshotAge(snap) <= STALE_MS && snap.body && snap.body.filterOptions) {
+          return { eventTypes: snap.body.eventTypes || [], filterOptions: snap.body.filterOptions };
+        }
+      }
+      const pipeline = fieldsReady ? eventHistoryStoredOptionsPipeline(match) : eventHistoryOptionsPipeline(match);
+      const optionRows = await aggregate(col, pipeline);
+      return shapeHistoryOptions(optionRows[0] || {});
+    };
+    const pageByIndex = async (filter) => {
       const native = await datesAreNative(col, apiKey);
-      const pagePromise = native
-        ? col.find(match).sort({ timestamp: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray()
-        : aggregate(col, [
-          { $match: match },
-          { $addFields: { _t: eventTimeExpr() } },
-          { $sort: { _t: -1, _id: -1 } },
-          { $skip: (page - 1) * limit },
-          { $limit: limit },
-        ]);
-      const allTime = allTimeRequest(req) && rollupsEnabled(req.reportDb);
-      const rolledPromise = allTime
-        ? loadHistoryRollup(col, req.reportDb, apiKey, req.reportExclusion)
-        : Promise.resolve(null);
-      const countPromise = allTime ? Promise.resolve(null) : col.countDocuments(match);
-      const [pageRows, counted, merged] = await Promise.all([pagePromise, countPromise, rolledPromise]);
-      if (merged) {
-        const pageOptions = [...new Set((merged.pages || []).map((value) => maskAddress(String(value))))].sort();
-        const total = merged.eventCount;
-        return res.json({
-          events: await attachKnownEmails(col, apiKey, pageRows.map(formatHistoryEvent)),
-          total,
-          pages: Math.max(1, Math.ceil(total / limit) || 1),
-          eventTypes: [...(merged.eventTypes || [])].filter(Boolean).sort(),
-          filterOptions: {
-            countries: [...(merged.countries || [])].filter(Boolean).sort(),
-            devices: [...(merged.devices || [])].filter(Boolean).sort(),
-            pages: pageOptions,
-          },
-        });
+      if (native) {
+        return col.find(filter).sort({ timestamp: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray();
       }
-      if (counted != null) {
-        const optionRows = await aggregate(col, eventHistoryOptionsPipeline(match));
-        const facet = optionRows[0] || {};
-        const ids = (list) => (list || []).map((row) => row._id).filter((value) => value != null && value !== '');
-        const pageOptions = [...new Set(ids(facet.pages).map((value) => maskAddress(String(value))))].sort();
-        return res.json({
-          events: await attachKnownEmails(col, apiKey, pageRows.map(formatHistoryEvent)),
-          total: counted,
-          pages: Math.max(1, Math.ceil(counted / limit) || 1),
-          eventTypes: ids(facet.eventTypes).sort(),
-          filterOptions: {
-            countries: ids(facet.countries).sort(),
-            devices: ids(facet.devices).sort(),
-            pages: pageOptions,
-          },
-        });
-      }
+      return aggregate(col, [
+        { $match: filter },
+        { $addFields: { _t: eventTimeExpr() } },
+        { $sort: { _t: -1, _id: -1 } },
+        { $skip: (page - 1) * limit },
+        { $limit: limit },
+      ]);
+    };
+
+    if (search) {
+      const scanLimit = searchScanLimit();
+      const stored = fieldsReady ? historyStoredMatch(query, EVENT_CATEGORIES) : {};
+      const nameOnly = !fieldsReady ? historyStoredMatch({ eventType: query.eventType, categories: query.categories }, EVENT_CATEGORIES) : stored;
+      const scanMatch = andMatch(match, fieldsReady ? stored : nameOnly);
+      const native = await datesAreNative(col, apiKey);
+      const scanned = native
+        ? await col.find(scanMatch).sort({ timestamp: -1, _id: -1 }).limit(scanLimit + 1).toArray()
+        : sortHistoryDocs(await col.find(scanMatch).limit(scanLimit + 1).toArray());
+      const truncated = scanned.length > scanLimit;
+      const window = scanned.slice(0, scanLimit).filter((doc) => {
+        if (!fieldsReady && needsStoredFields) {
+          const shaped = withHistoryFields(doc);
+          if (query.countries && !String(query.countries).split(',').map((v) => v.trim()).includes(shaped.hist_country)) return false;
+          if (query.devices && !String(query.devices).split(',').map((v) => v.trim().toLowerCase()).includes(shaped.hist_device_lc)) return false;
+          if (query.pages && !String(query.pages).split(',').map((v) => v.trim()).includes(shaped.hist_page)) return false;
+        }
+        return docMatchesSearch(doc, search);
+      });
+      const total = window.length;
+      const pageRows = window.slice((page - 1) * limit, page * limit);
+      const options = await loadOptions();
+      res.set('X-Report-Source', 'search');
+      return res.json({
+        events: await attachKnownEmails(col, apiKey, pageRows.map(formatHistoryEvent)),
+        total,
+        pages: Math.max(1, Math.ceil(total / limit) || 1),
+        truncated,
+        scanLimit,
+        searchNote: truncated ? `showing first ${scanLimit} matches` : undefined,
+        ...options,
+      });
     }
+
+    if (unfiltered || (!needsStoredFields || fieldsReady)) {
+      const stored = unfiltered ? {} : historyStoredMatch(query, EVENT_CATEGORIES);
+      const filter = andMatch(match, stored);
+      const [pageRows, counted, options] = await Promise.all([
+        pageByIndex(filter),
+        col.countDocuments(filter),
+        loadOptions(),
+      ]);
+      res.set('X-Report-Source', 'index');
+      return res.json({
+        events: await attachKnownEmails(col, apiKey, pageRows.map(formatHistoryEvent)),
+        total: counted,
+        pages: Math.max(1, Math.ceil(counted / limit) || 1),
+        ...options,
+      });
+    }
+
     const [optionRows, pageRows, countRows] = await Promise.all([
       aggregate(col, eventHistoryOptionsPipeline(match)),
       aggregate(col, eventHistoryPagePipeline(match, { skip: (page - 1) * limit, limit, clientMatch })),
       aggregate(col, eventHistoryCountPipeline(match, clientMatch)),
     ]);
     const total = countRows[0] ? countRows[0].n : 0;
-    const facet = optionRows[0] || {};
-    const ids = (list) => (list || []).map((row) => row._id).filter((value) => value != null && value !== '');
-    const pageOptions = [...new Set(ids(facet.pages).map((value) => maskAddress(String(value))))].sort();
+    const options = shapeHistoryOptions(optionRows[0] || {});
+    res.set('X-Report-Source', 'raw');
     return res.json({
       events: await attachKnownEmails(col, apiKey, pageRows.map(formatHistoryEvent)),
       total,
       pages: Math.max(1, Math.ceil(total / limit) || 1),
-      eventTypes: ids(facet.eventTypes).sort(),
-      filterOptions: {
-        countries: ids(facet.countries).sort(),
-        devices: ids(facet.devices).sort(),
-        pages: pageOptions,
-      },
+      ...options,
     });
   }));
 
