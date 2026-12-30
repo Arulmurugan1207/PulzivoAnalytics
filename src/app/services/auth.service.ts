@@ -5,6 +5,8 @@ import { Observable, Subject, throwError } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
 import { buildSignupRequest, readApiError, signupBlockReason, signupReady, type SignupRequestBody } from '../auth/signup-payload';
+import { authResponseHasToken, noteAuthResponse } from '../auth/auth-console';
+import { devLog } from '../utils/dev-log';
 
 export interface SignupRequest {
   firstname: string;
@@ -103,15 +105,13 @@ export class AuthService {
     }
     return this.http.post<AuthResponse>(`${this.apiUrl}/users/signup`, body).pipe(
       tap(response => {
-        console.log('Signup response:', response);
-        if (response && response.user && response.user.token) {
+        noteAuthResponse('signup', response);
+        if (authResponseHasToken(response)) {
           this.persistSession(response.user, response.user.token);
           localStorage.setItem('pulz_has_account', '1'); // never show sign-up exit intent again
           localStorage.removeItem('currentUser');
           localStorage.removeItem('userEmail');
           this.applyOwnerTracking(response.user.role);
-        } else {
-          console.warn('Signup response missing user.token:', response);
         }
       }),
       catchError(this.handleError)
@@ -124,15 +124,13 @@ export class AuthService {
   signin(credentials: SigninRequest): Observable<AuthResponse> {
     return this.http.post<AuthResponse>(`${this.apiUrl}/users/signin`, credentials).pipe(
       tap(response => {
-        console.log('Signin response:', response);
-        if (response && response.user && response.user.token) {
+        noteAuthResponse('signin', response);
+        if (authResponseHasToken(response)) {
           this.persistSession(response.user, response.user.token);
           localStorage.setItem('pulz_has_account', '1'); // never show sign-up exit intent again
           localStorage.removeItem('currentUser');
           localStorage.removeItem('userEmail');
           this.applyOwnerTracking(response.user.role);
-        } else {
-          console.warn('Signin response missing user.token:', response);
         }
       }),
       catchError(this.handleError)
@@ -163,41 +161,38 @@ export class AuthService {
    */
   applyOwnerTracking(role: string | undefined): void {
     if (role !== 'owner') {
-      console.log('🔍 [OwnerMode] Role is not owner:', role);
+      devLog('Owner mode skipped: role is not owner');
       return;
     }
     
-    console.log('🛡️ [OwnerMode] Activating owner mode...');
+    devLog('Activating owner mode');
     const win = window as any;
     
     // Method 1: Via SDK (preferred)
     if (win.PulzivoAnalytics?.setOwner) {
       // persist=true writes pulz_is_owner to localStorage so it survives page refreshes
       win.PulzivoAnalytics.setOwner(true, true);
-      console.log('✅ [OwnerMode] SDK setOwner() called');
+      devLog('Owner mode SDK setOwner() called');
     } else {
-      console.warn('⚠️ [OwnerMode] PulzivoAnalytics SDK not loaded yet');
+      devLog('PulzivoAnalytics SDK not loaded yet');
     }
     
     // Method 2: Direct localStorage (fallback/verification)
     try {
       localStorage.setItem('pulz_is_owner', 'true');
-      console.log('✅ [OwnerMode] localStorage flag set');
+      devLog('Owner mode localStorage flag set');
     } catch (e) {
-      console.error('❌ [OwnerMode] Failed to set localStorage:', e);
+      console.error('Failed to set owner-mode localStorage flag:', e);
     }
     
     // Verify it worked
     setTimeout(() => {
       const isSet = localStorage.getItem('pulz_is_owner') === 'true';
       const hasSDK = !!win.PulzivoAnalytics;
-      console.log('🔍 [OwnerMode] Verification:');
-      console.log('  - localStorage flag:', isSet ? '✅ true' : '❌ false');
-      console.log('  - SDK loaded:', hasSDK ? '✅ yes' : '❌ no');
-      console.log('  - Tracking suppressed:', isSet && hasSDK ? '✅ yes' : '❌ no');
+      devLog('Owner mode verification', { flagSet: isSet, sdkLoaded: hasSDK, suppressed: isSet && hasSDK });
       
       if (!isSet || !hasSDK) {
-        console.error('❌ [OwnerMode] FAILED TO ACTIVATE! Your activity may be tracked.');
+        console.error('Owner mode failed to activate. Owner activity may be tracked.');
       }
     }, 500);
   }
@@ -362,7 +357,7 @@ export class AuthService {
   private handleError(error: HttpErrorResponse): Observable<never> {
     const body = error.error instanceof ErrorEvent ? { message: error.error.message } : error;
     const errorMessage = readApiError(body, 'An unknown error occurred');
-    console.error('Auth API Error:', errorMessage);
+    devLog('Auth API error', errorMessage);
     return throwError(() => ({ message: errorMessage, status: error.status }));
   }
 }

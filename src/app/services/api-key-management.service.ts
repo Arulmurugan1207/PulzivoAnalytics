@@ -77,7 +77,6 @@ export class APIKeyManagementService {
         return response;
       }),
       tap(response => {
-        console.log('API Key created:', response.apiKey);
         // Store the API key locally for future retrieval
         if (response.apiKey) {
           this.storeApiKeyLocally(response.apiKey);
@@ -115,9 +114,6 @@ export class APIKeyManagementService {
         }
         return response;
       }),
-      tap(response => {
-        console.log('User API keys:', response.apiKeys);
-      }),
       catchError(this.handleError)
     );
   }
@@ -142,9 +138,6 @@ export class APIKeyManagementService {
           return { ...response, apiKey: transformedApiKey };
         }
         return response;
-      }),
-      tap(response => {
-        console.log('API Key details:', response.apiKey);
       }),
       catchError(this.handleError)
     );
@@ -171,9 +164,6 @@ export class APIKeyManagementService {
         }
         return response;
       }),
-      tap(response => {
-        console.log('API Key updated:', response.apiKey);
-      }),
       catchError(this.handleError)
     );
   }
@@ -184,7 +174,6 @@ export class APIKeyManagementService {
   deleteAPIKey(apiKey: string): Observable<{ status: number; message: string; apiKey: APIKey }> {
     return this.http.delete<{ status: number; message: string; apiKey: APIKey }>(`${this.apiUrl}/api-keys/${apiKey}`).pipe(
       tap(response => {
-        console.log('API Key soft deleted:', apiKey);
         // Update the stored API key to mark as deleted
         if (response.apiKey) {
           this.storeApiKeyLocally(response.apiKey);
@@ -200,7 +189,6 @@ export class APIKeyManagementService {
   permanentlyDeleteAPIKey(apiKey: string): Observable<{ status: number; message: string }> {
     return this.http.delete<{ status: number; message: string }>(`${this.apiUrl}/api-keys/${apiKey}/permanent`).pipe(
       tap(response => {
-        console.log('API Key permanently deleted:', apiKey);
         // Remove from local storage
         const storedKeys = this.getStoredApiKeys();
         const keyToDelete = storedKeys.find(k => k.apiKey === apiKey);
@@ -237,7 +225,6 @@ export class APIKeyManagementService {
         return response;
       }),
       tap(response => {
-        console.log('API Key restored:', response.apiKey);
         // Update stored API key
         if (response.apiKey) {
           this.storeApiKeyLocally(response.apiKey);
@@ -278,9 +265,6 @@ export class APIKeyManagementService {
         }
         return response;
       }),
-      tap(response => {
-        console.log('Archived API keys:', response.apiKeys);
-      }),
       catchError(this.handleError)
     );
   }
@@ -290,9 +274,6 @@ export class APIKeyManagementService {
    */
   validateAPIKeyAccess(apiKey: string): Observable<{ status: number; message: string; hasAccess: boolean }> {
     return this.http.get<{ status: number; message: string; hasAccess: boolean }>(`${this.apiUrl}/api-keys/${apiKey}/validate`).pipe(
-      tap(response => {
-        console.log('API Key access validation:', response);
-      }),
       catchError(this.handleError)
     );
   }

@@ -442,7 +442,7 @@ export class DashboardOverview implements OnInit, OnDestroy {
       return;
     }
 
-    console.log('🚀 Overview: Component initializing...');
+    // Dashboard boot is silent in production.
     
     // Last 30 days. This Month stays in the preset list.
     const openingPreset = this.activePreset;
@@ -704,21 +704,15 @@ export class DashboardOverview implements OnInit, OnDestroy {
 
   private loadUserPlan(): void {
     const user = this.authService.getUserData();
-    console.log('🔍 Overview: Loading user data:', user);
-    console.log('🔍 Overview: User role:', user?.role);
-    console.log('🔍 Overview: User plan:', user?.plan);
     
     if (user && user.plan) {
       this.userPlan = user.plan;
-      console.log('✅ Overview: User plan set to:', this.userPlan);
     } else {
-      console.log('⚠️ Overview: No user plan found, defaulting to free');
       this.userPlan = 'free';
     }
     
     // Special handling for owner role
     if (user?.role === 'owner') {
-      console.log('👑 Overview: Owner detected - granting enterprise access');
       this.userPlan = 'enterprise';
       this.isOwner = true;
     }
@@ -745,12 +739,6 @@ export class DashboardOverview implements OnInit, OnDestroy {
       this.enabledFeatures = [...this.availableFeatures];
     }
     
-    console.log('📊 Overview: Loaded analytics preferences:', {
-      plan: this.userPlan,
-      available: this.availableFeatures.length,
-      enabled: this.enabledFeatures.length,
-      features: this.enabledFeatures
-    });
   }
 
   private initChartOptions(): void {
@@ -1126,7 +1114,6 @@ export class DashboardOverview implements OnInit, OnDestroy {
           this.realtimeEvents = this.realtimeEvents.slice(0, 15);
         }
         this.cdr.markForCheck();
-        console.log('[Dashboard] Live event received:', event);
       },
       error: (error) => {
         console.error('[Dashboard] SSE error:', error);

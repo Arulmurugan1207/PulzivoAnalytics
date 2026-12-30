@@ -10,6 +10,8 @@ import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
 import { AuthService } from '../../../services/auth.service';
 import { readApiError } from '../../../auth/signup-payload';
+import { authErrorReason, loginValidationReason, showFieldError } from '../../../auth/field-error';
+import { trackConversion } from '../../../analytics/conversion';
 
 @Component({
   selector: 'app-sign-in',
@@ -35,7 +37,12 @@ export class SignIn implements OnInit {
   visible = false;
   loginForm!: FormGroup;
   loading = false;
+  submitted = false;
   private formInteracted = false;
+  private fieldEdited = { email: false, password: false };
+  private fieldBlurred = { email: false, password: false };
+  private ignorePasswordChange = false;
+  private userActed = false;
 
   constructor(private fb: FormBuilder, private authService: AuthService, private messageService: MessageService) {}
 
@@ -45,18 +52,39 @@ export class SignIn implements OnInit {
       password: ['', [Validators.required, Validators.minLength(6)]],
       rememberMe: [false]
     });
+    this.loginForm.get('password')?.valueChanges.subscribe((value) => {
+      if (!this.visible || this.ignorePasswordChange) return;
+      if (!this.fieldEdited.password && String(value ?? '') === '') return;
+      this.onFieldEdit('password');
+    });
     this.loadSavedCredentials();
+  }
+
+  showError(name: 'email' | 'password'): boolean {
+    const control = this.loginForm.get(name);
+    return showFieldError({
+      invalid: !!control?.invalid,
+      touched: this.fieldBlurred[name],
+      dirty: this.fieldEdited[name],
+    }, this.submitted);
   }
 
   show() {
     this.visible = true;
+    this.submitted = false;
+    this.fieldEdited = { email: false, password: false };
+    this.fieldBlurred = { email: false, password: false };
+    this.userActed = false;
+    this.ignorePasswordChange = true;
     if (!this.loginForm.get('rememberMe')?.value) {
       this.loginForm.patchValue({
         email: '',
         password: ''
       });
     }
-    // Track sign-in intent
+    this.loginForm.markAsPristine();
+    this.loginForm.markAsUntouched();
+    this.ignorePasswordChange = false;
     if (typeof (window as any).PulzivoAnalytics !== 'undefined') {
       (window as any).PulzivoAnalytics('event', 'signin_started', { source: 'modal' });
     }
@@ -74,14 +102,31 @@ export class SignIn implements OnInit {
     this.close.emit();
   }
 
-  onSubmit() {
+  onUserActed() {
+    this.userActed = true;
+  }
+
+  onFieldEdit(name: 'email' | 'password') {
+    this.userActed = true;
+    this.fieldEdited[name] = true;
     this.formInteracted = true;
+  }
+
+  onFieldBlur(name: 'email' | 'password') {
+    if (!this.userActed) return;
+    this.fieldBlurred[name] = true;
+  }
+
+  onSubmit() {
+    if (this.loading) return;
+    this.formInteracted = true;
+    this.submitted = true;
+    trackConversion('login_submit', { source: 'modal' });
     if (this.loginForm.valid) {
       this.loading = true;
 
       const { rememberMe, ...loginData } = this.loginForm.value;
 
-      // Save credentials if remember me is checked
       if (rememberMe) {
         this.saveCredentials(loginData.email);
       } else {
@@ -92,7 +137,6 @@ export class SignIn implements OnInit {
         next: (response) => {
           this.loading = false;
           if (response.status === 200) {
-            // Track successful sign-in event
             if (typeof (window as any).PulzivoAnalytics !== 'undefined') {
               (window as any).PulzivoAnalytics('event', 'user_sign_in', {
                 method: 'email',
@@ -104,6 +148,7 @@ export class SignIn implements OnInit {
             this.signInSuccess.emit(response.user);
             this.hide();
           } else {
+            trackConversion('login_error', { reason: authErrorReason(response.status), source: 'modal' });
             this.messageService.add({
               severity: 'error',
               summary: 'Sign In Failed',
@@ -113,8 +158,8 @@ export class SignIn implements OnInit {
         },
         error: (error) => {
           this.loading = false;
+          trackConversion('login_error', { reason: authErrorReason(error?.status), source: 'modal' });
           
-          // Track failed sign-in attempt
           if (typeof (window as any).PulzivoAnalytics !== 'undefined') {
             (window as any).PulzivoAnalytics('event', 'user_sign_in_failed', {
               method: 'email',
@@ -131,12 +176,18 @@ export class SignIn implements OnInit {
         }
       });
     } else {
+      trackConversion('login_error', {
+        reason: loginValidationReason({
+          emailInvalid: !!this.loginForm.get('email')?.invalid,
+          passwordInvalid: !!this.loginForm.get('password')?.invalid,
+        }),
+        source: 'modal',
+      });
       this.messageService.add({
         severity: 'error',
         summary: 'Validation Error',
         detail: 'Please enter valid email and password.'
       });
-      // Mark all fields as touched to show validation errors
       Object.keys(this.loginForm.controls).forEach(key => {
         this.loginForm.get(key)?.markAsTouched();
       });
@@ -172,4 +223,3 @@ export class SignIn implements OnInit {
     localStorage.removeItem('rememberedEmail');
   }
 }
-

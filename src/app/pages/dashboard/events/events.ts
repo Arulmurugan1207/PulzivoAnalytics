@@ -1248,7 +1248,7 @@ export class DashboardEvents implements OnInit, OnDestroy {
     // Signal flags
     const nameSet = new Set(evts.map(e => e.event_name));
     const signalFlags = {
-      signup: nameSet.has('signup_started') || nameSet.has('signup_completed') || nameSet.has('user_sign_up'),
+      signup: nameSet.has('signup_started') || nameSet.has('signup_start') || nameSet.has('signup_completed') || nameSet.has('signup_complete') || nameSet.has('user_sign_up'),
       signin: nameSet.has('signin_started') || nameSet.has('user_sign_in'),
       signinFailed: nameSet.has('user_sign_in_failed'),
       formSubmit: nameSet.has('form_submit'),
