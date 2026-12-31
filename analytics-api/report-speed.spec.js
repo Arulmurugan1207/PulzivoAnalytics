@@ -88,7 +88,7 @@ async function reset(docs, keyDoc = {}) {
 
 async function get(url, path, auth) {
   const res = await fetch(url + path, auth ? { headers: auth } : undefined);
-  return { status: res.status, body: await res.json(), cache: res.headers.get('x-report-cache') };
+  return { status: res.status, body: await res.json(), cache: res.headers.get('x-report-cache'), source: res.headers.get('x-report-source') };
 }
 
 test('all-time rollups match the raw report for metrics, breakdown, sessions, and event totals', async () => {
@@ -110,6 +110,7 @@ test('all-time rollups match the raw report for metrics, breakdown, sessions, an
 
   const auth = { Authorization: `Bearer ${signLogin()}` };
   await withServer(async (url) => {
+    process.env.REPORT_SNAPSHOTS = '0';
     process.env.REPORT_ROLLUPS = '0';
     const rawMetrics = await get(url, `/analytics/metrics?apiKey=${KEY}`);
     const rawBreakdown = await get(url, `/analytics/events-breakdown?apiKey=${KEY}`);
@@ -139,9 +140,47 @@ test('all-time rollups match the raw report for metrics, breakdown, sessions, an
     assert.equal(rolledHistory.body.total, 6);
     assert.equal(rolledMetrics.body.totalPageViews, 3);
   });
+  process.env.REPORT_SNAPSHOTS = '1';
 });
 
-test('date-range edges, including a partial UTC day, stay on the raw path and keep receivedAt matches', async () => {
+test('ranged metrics and traffic sources match the raw report', async () => {
+  const today = new Date();
+  today.setUTCHours(15, 0, 0, 0);
+  const yesterday = new Date(today.getTime() - 86400000);
+  const older = new Date(today.getTime() - 3 * 86400000);
+  await reset([
+    event(KEY, { timestamp: older, user_id: 'u1', session_id: 's1', page: '/a' }),
+    event(KEY, { timestamp: yesterday, user_id: 'u2', session_id: 's2', page: '/b' }),
+    event(KEY, { timestamp: today, user_id: 'u3', session_id: 's3', page: '/c' }),
+  ]);
+  const start = new Date(today.getTime() - 4 * 86400000).toISOString();
+  const end = new Date(today.getTime() + 1000).toISOString();
+  const range = `startDate=${start}&endDate=${end}`;
+  await withServer(async (url) => {
+    process.env.REPORT_ROLLUPS = '0';
+    process.env.REPORT_SNAPSHOTS = '0';
+    const rawMetrics = await get(url, `/analytics/metrics?apiKey=${KEY}&${range}`);
+    const rawSources = await get(url, `/analytics/traffic-sources?apiKey=${KEY}&${range}`);
+    const rawPages = await get(url, `/analytics/top-pages?apiKey=${KEY}&${range}&limit=10`);
+    process.env.REPORT_ROLLUPS = '1';
+    await db.collection('report_days').deleteMany({});
+    await db.collection('report_days_state').deleteMany({});
+    await db.collection('report_days_totals').deleteMany({});
+    await db.collection('report_days_sessions').deleteMany({});
+    const rolledMetrics = await get(url, `/analytics/metrics?apiKey=${KEY}&${range}`);
+    const rolledSources = await get(url, `/analytics/traffic-sources?apiKey=${KEY}&${range}`);
+    const rolledPages = await get(url, `/analytics/top-pages?apiKey=${KEY}&${range}&limit=10`);
+    assert.equal(rolledMetrics.source, 'rollup');
+    assert.equal(rolledMetrics.body.totalPageViews, rawMetrics.body.totalPageViews);
+    assert.equal(rolledMetrics.body.uniqueVisitors, rawMetrics.body.uniqueVisitors);
+    assert.deepEqual(rolledSources.body.sources, rawSources.body.sources);
+    assert.equal(rolledSources.body.totalVisits, rawSources.body.totalVisits);
+    assert.deepEqual(rolledPages.body, rawPages.body);
+  });
+  process.env.REPORT_SNAPSHOTS = '1';
+});
+
+test('date-range edges keep receivedAt matches when closed days come from rollups', async () => {
   const now = new Date();
   const old = new Date(now.getTime() - 10 * 86400000);
   await reset([
@@ -153,8 +192,7 @@ test('date-range edges, including a partial UTC day, stay on the raw path and ke
   await withServer(async (url) => {
     const ranged = await get(url, `/analytics/metrics?apiKey=${KEY}&startDate=${start}&endDate=${end}`);
     assert.equal(ranged.body.totalPageViews, 2);
-    const stored = await db.collection('report_days').countDocuments({ apiKey: KEY });
-    assert.equal(stored, 0);
+    assert.equal(ranged.source, 'rollup');
   });
 });
 
@@ -218,6 +256,7 @@ test('mixed timestamp types match the raw all-time reports', async () => {
     `/analytics/event-history?apiKey=${KEY}&limit=50`,
   ];
   await withServer(async (url) => {
+    process.env.REPORT_SNAPSHOTS = '0';
     process.env.REPORT_ROLLUPS = '0';
     const raw = [];
     for (const path of paths) raw.push(await get(url, path, path.includes('event-history') ? auth : undefined));
@@ -238,9 +277,12 @@ test('mixed timestamp types match the raw all-time reports', async () => {
       }
     }
     assert.equal(raw[0].body.totalPageViews, 5);
+    process.env.REPORT_SNAPSHOTS = '1';
+    await get(url, `/analytics/metrics?apiKey=${KEY}`);
     const snaps = await db.collection('report_snapshots').countDocuments({ apiKey: KEY });
     assert.ok(snaps >= 1, `expected snapshots for mixed timestamps, saw ${snaps}`);
   });
+  process.env.REPORT_SNAPSHOTS = '1';
 });
 
 test('rollup backfill refuses to run without --confirm', async () => {

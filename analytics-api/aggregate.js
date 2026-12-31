@@ -2151,6 +2151,7 @@ module.exports = {
   shapeFrictionDetail,
   FRICTION_DETAIL_EVENTS,
   titleFromStamp,
+  instantExpr,
   sourceInputsDoc,
   utmCandidateMatch,
   sourceGroupsPipeline,

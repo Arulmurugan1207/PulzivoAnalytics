@@ -164,7 +164,7 @@ test('plan is part of the snapshot key', async () => {
     await get(url, `/analytics/metrics?apiKey=${KEY_A}`);
     await db.collection('api_keys').updateOne({ apiKey: KEY_A }, { $set: { plan: 'business' } });
     const again = await get(url, `/analytics/metrics?apiKey=${KEY_A}`);
-    assert.equal(again.source, 'raw');
+    assert.notEqual(again.source, 'snapshot');
     const plans = await db.collection('report_snapshots').distinct('plan', { apiKey: KEY_A, route: '/analytics/metrics' });
     assert.deepEqual(plans.sort(), ['business', 'pro']);
   });
@@ -394,4 +394,95 @@ test('v3 and v4 rollups coexist without overwriting each other', async () => {
   assert.equal(v3After.eventCount, 4);
   const state = await db.collection('report_days_state').findOne({ apiKey: KEY_A, version: 3 });
   assert.equal(state.marker, 'v3-state');
+});
+
+test('a stale snapshot is served immediately and refresh uses rollups', async () => {
+  await db.collection('events').deleteMany({});
+  await db.collection('report_snapshots').deleteMany({});
+  await db.collection('api_keys').deleteMany({});
+  await clearRollups();
+  const yesterday = new Date(Date.now() - 86400000);
+  await db.collection('events').insertMany([
+    event(KEY_A, { timestamp: yesterday, page: '/old', user_id: 'u1', session_id: 's1' }),
+    event(KEY_A, { page: '/new', user_id: 'u2', session_id: 's2' }),
+  ]);
+  await db.collection('api_keys').insertOne({ apiKey: KEY_A, plan: 'pro', isActive: true });
+  const token = 'snap-token';
+  await withServer(async (url) => {
+    const first = await get(url, `/analytics/metrics?apiKey=${KEY_A}`);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.totalPageViews, 2);
+    await db.collection('report_snapshots').updateMany(
+      { apiKey: KEY_A, route: '/analytics/metrics' },
+      { $set: { refreshedAt: new Date(Date.now() - 8 * 60 * 1000) } },
+    );
+    const started = Date.now();
+    const stale = await get(url, `/analytics/metrics?apiKey=${KEY_A}`);
+    assert.equal(stale.source, 'snapshot');
+    assert.equal(stale.body.totalPageViews, 2);
+    assert.ok(Date.now() - started < 1000);
+
+    const app = createApp({ db, reportCacheTtlMs: 0, snapshotToken: token });
+    const ranged = await invokeReport(app, {
+      path: '/analytics/metrics',
+      query: {
+        apiKey: KEY_A,
+        startDate: new Date(Date.now() - 7 * 86400000).toISOString(),
+        endDate: new Date().toISOString(),
+      },
+      headers: { 'X-Internal-Snapshot': token, 'X-Snapshot-Refresh': '1' },
+    });
+    assert.equal(ranged.status, 200);
+    assert.ok(ranged.body.length > 0);
+  }, { snapshotToken: token });
+});
+
+test('events history responds even if the snapshot write is slow', async () => {
+  await db.collection('events').deleteMany({});
+  await db.collection('report_snapshots').deleteMany({});
+  await db.collection('users').deleteMany({});
+  await db.collection('api_keys').deleteMany({});
+  await clearRollups();
+  await db.collection('events').insertOne(event(KEY_A, { page: '/slow-save' }));
+  const auth = await seedOwner(db, { apiKey: KEY_A });
+  const original = db.collection('report_snapshots').updateOne.bind(db.collection('report_snapshots'));
+  db.collection('report_snapshots').updateOne = async (...args) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    return original(...args);
+  };
+  try {
+    await withServer(async (url) => {
+      const started = Date.now();
+      const res = await fetch(`${url}/analytics/event-history?apiKey=${KEY_A}&page=1&limit=50`, { headers: auth });
+      const body = await res.json();
+      assert.equal(res.status, 200);
+      assert.equal(body.total, 1);
+      assert.ok(Date.now() - started < 1000);
+    });
+  } finally {
+    db.collection('report_snapshots').updateOne = original;
+  }
+});
+
+test('an incoming request kicks snapshot refresh without waiting for the timer', async () => {
+  await db.collection('events').deleteMany({});
+  await db.collection('report_snapshots').deleteMany({});
+  await db.collection('report_snapshot_leases').deleteMany({});
+  await clearRollups();
+  await db.collection('events').insertOne(event(KEY_A, { page: '/kick' }));
+  let kicks = 0;
+  const app = createApp({
+    db,
+    reportCacheTtlMs: 0,
+    kickSnapshotRefresh: () => { kicks += 1; },
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/analytics/metrics?apiKey=${KEY_A}`);
+    assert.equal(res.status, 200);
+    assert.equal(kicks, 1);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

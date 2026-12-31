@@ -151,6 +151,13 @@ function createApp(options = {}) {
   const snapshotToken = options.snapshotToken || '';
 
   const app = express();
+  // Cloud Run may freeze CPU between requests, so the minute timer alone
+  // cannot keep snapshot refresh moving. Incoming traffic starts a refresh
+  // while the request still has CPU, without waiting for that refresh.
+  app.use((req, res, next) => {
+    if (typeof options.kickSnapshotRefresh === 'function') options.kickSnapshotRefresh();
+    next();
+  });
   // Cloud Run sits behind a single Google Frontend hop.
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -608,7 +615,14 @@ async function start() {
     console.error('[analytics-api] Mongo connect failed; ingest will return a retryable error', safeLogValue(err));
   }
   const snapshotToken = crypto.randomBytes(16).toString('hex');
-  const app = createApp({ db, snapshotToken });
+  const refreshHook = { kick: null };
+  const app = createApp({
+    db,
+    snapshotToken,
+    kickSnapshotRefresh: () => {
+      if (refreshHook.kick) refreshHook.kick();
+    },
+  });
   if (db) {
     // Do not await: index builds must not hold the startup probe.
     // createIndex is idempotent and does not rewrite event documents.
@@ -626,7 +640,7 @@ async function start() {
     console.log(`[analytics-api] listening on ${host}:${port}`);
   });
   if (db) {
-    startSnapshotRefresher(db, async ({ apiKey, path, query }) => {
+    const refresher = startSnapshotRefresher(db, async ({ apiKey, path, query }) => {
       const result = await invokeReport(app, {
         path,
         query: { ...(query || {}), apiKey },
@@ -638,6 +652,7 @@ async function start() {
         throw err;
       }
     });
+    refreshHook.kick = refresher && refresher.kick;
   }
   const shutdown = async () => {
     server.close();
