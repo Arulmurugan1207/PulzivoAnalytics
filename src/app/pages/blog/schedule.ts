@@ -110,6 +110,7 @@ const TOPIC_GROUPS: readonly (readonly string[])[] = [
   ['rage-clicks-and-dead-clicks', 'find-missing-pages-people-opened', 'see-what-people-search-on-your-site', 'tell-if-your-website-hit-an-error'],
   ['what-10000-events-means', 'how-far-back-website-stats-go', 'track-two-small-business-websites', 'export-website-analytics-csv-report'],
   ['see-if-visitors-use-a-phone', 'which-country-website-visitors-are-in'],
+  ['simple-ga4-alternative-india', 'website-analytics-indian-small-business-d2c', 'pulzivo-vs-google-analytics-india'],
 ];
 
 function relatedPosts<T extends Dated & { slug: string }>(posts: readonly T[], slug: string, limit = 3): T[] {

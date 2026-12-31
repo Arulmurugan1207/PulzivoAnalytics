@@ -341,5 +341,26 @@
     "description": "Keep GA4 while you add a simpler script. Save the old summaries, compare 7 to 14 days, and expect the counts to differ.",
     "date": "2027-01-01",
     "publishDate": "2027-01-01"
+  },
+  {
+    "slug": "simple-ga4-alternative-india",
+    "title": "Simple GA4 Alternative for Indian Websites",
+    "description": "Looking for a simple GA4 alternative in India? See what to check, how to install Pulzivo, and how to measure WhatsApp enquiries and website visits.",
+    "date": "2026-12-31",
+    "publishDate": "2026-12-31"
+  },
+  {
+    "slug": "website-analytics-indian-small-business-d2c",
+    "title": "Website Analytics for Indian Small Businesses and D2C",
+    "description": "How to check website visitors for an Indian small business or D2C store, track WhatsApp and Instagram campaigns, and measure festive sale traffic.",
+    "date": "2026-12-31",
+    "publishDate": "2026-12-31"
+  },
+  {
+    "slug": "pulzivo-vs-google-analytics-india",
+    "title": "Pulzivo vs Google Analytics for Indian Websites",
+    "description": "Pulzivo vs Google Analytics 4 for websites in India: compare setup, pricing, privacy, campaign tracking, and which tool suits small businesses and D2C.",
+    "date": "2026-12-31",
+    "publishDate": "2026-12-31"
   }
 ]

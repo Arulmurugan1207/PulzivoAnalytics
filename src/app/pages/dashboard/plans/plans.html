@@ -45,9 +45,15 @@
         Yearly
         <span class="discount-badge">Save 20%</span>
       </span>
-      <span class="cad-note">All prices in USD</span>
+      <span class="cad-note">{{ showInr ? 'Prices in INR' : 'All prices in USD' }}</span>
+      @if (indiaCheckout()) {
+        <div class="currency-toggle" role="group" aria-label="Display currency">
+          <button type="button" [class.active]="!showInr" [attr.aria-pressed]="!showInr" (click)="setDisplayCurrency('USD')">USD ($)</button>
+          <button type="button" [class.active]="showInr" [attr.aria-pressed]="showInr" (click)="setDisplayCurrency('INR')">INR (₹)</button>
+        </div>
+      }
     </div>
-    @if (launchOffer().active) {
+    @if (!showInr && launchOffer().active) {
       <p class="launch-offer-line launch-offer-banner">{{ launchOfferLine(launchOffer().percent, launchOffer().months) }}</p>
       @if (launchSpotsLabel(launchOffer())) {
         <p class="launch-spots">{{ launchSpotsLabel(launchOffer()) }}</p>
@@ -77,9 +83,13 @@
 
         <div class="plan-header">
           <h2 class="plan-name">{{ plan.name }}</h2>
-          <div class="plan-price" [class.on-offer]="launchOffer().active && plan.price > 0">
+          <div class="plan-price" [class.on-offer]="!showInr && launchOffer().active && plan.price > 0">
             @if (plan.price === 0) {
               <span class="price-amount">Free</span>
+            } @else if (showInr) {
+              <span class="price-currency">₹</span>
+              <span class="price-amount">{{ inrPriceLabel(plan).substring(1) }}</span>
+              <span class="price-period">/{{ billingCycle() === 'year' ? 'year' : 'mo' }}</span>
             } @else if (launchOffer().active) {
               <span class="price-was"><s>${{ listAmount(plan) }}</s></span>
               <span class="price-currency">$</span>
@@ -91,12 +101,12 @@
               <span class="price-period">/{{ billingCycle() === 'year' ? 'year' : 'mo' }}</span>
             }
           </div>
-          @if (billingCycle() === 'year' && plan.price > 0) {
+          @if (!showInr && billingCycle() === 'year' && plan.price > 0) {
             <p class="monthly-equiv">
               ${{ yearlyEquiv(plan) }}/mo billed annually
             </p>
           }
-          @if (launchOffer().active && plan.price > 0) {
+          @if (!showInr && launchOffer().active && plan.price > 0) {
             <p class="launch-offer-line">{{ launchOfferLine(launchOffer().percent, launchOffer().months) }}</p>
           }
           <p class="plan-description">{{ plan.description }}</p>
@@ -316,7 +326,7 @@
       <div class="price-info">
         @if (canUpgrade(selectedPlan)) {
           <p><i class="pi pi-info-circle"></i> You'll be redirected to Stripe to complete your upgrade to <strong>{{ selectedPlan.name }}</strong> at <strong>{{ getPlanPrice(selectedPlan) }}</strong>.</p>
-          @if (launchOffer().active && selectedPlan.price > 0) {
+          @if (!showInr && launchOffer().active && selectedPlan.price > 0) {
             <p class="launch-offer-line">{{ launchOfferLine(launchOffer().percent, launchOffer().months) }}</p>
           } @else if (isFreePlan(currentPlan())) {
             <app-founder-offer />
