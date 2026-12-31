@@ -15,6 +15,15 @@ import { normalizePlan } from '../../../analytics/intent-plan';
 import { isFreePlan } from '../../../growth/usage.logic';
 import { FounderOfferComponent } from '../../../growth/founder-offer';
 import {
+  INR_PRICING,
+  checkoutCurrencyUrl,
+  formatInr,
+  indiaCheckoutFromResponse,
+  inrListPrice,
+  readCurrencyPreference,
+  writeCurrencyPreference,
+} from '../../pricing/inr-pricing.config';
+import {
   BillingCycle,
   LaunchOfferState,
   applyLaunchOfferResponse,
@@ -180,9 +189,47 @@ export class DashboardPlans implements OnInit {
     private route: ActivatedRoute,
   ) {}
 
+  indiaCheckout = signal(false);
+  displayCurrency = signal<'USD' | 'INR'>('USD');
+
+  get showInr(): boolean {
+    return INR_PRICING.enabled && this.indiaCheckout() && this.displayCurrency() === 'INR';
+  }
+
+  setDisplayCurrency(currency: 'USD' | 'INR'): void {
+    const next = this.indiaCheckout() && currency === 'INR' ? 'INR' : 'USD';
+    this.displayCurrency.set(next);
+    writeCurrencyPreference(next);
+  }
+
+  inrPriceLabel(plan: Plan): string {
+    if (plan.price === 0) return 'Free';
+    return formatInr(inrListPrice(plan.type, this.billingCycle()));
+  }
+
+  checkoutCurrency(): 'usd' | 'inr' {
+    return this.showInr ? 'inr' : 'usd';
+  }
+
+  loadCheckoutCurrency(): void {
+    this.http.get(checkoutCurrencyUrl(environment.apiUrl)).pipe(timeout(4000)).subscribe({
+      next: (body) => {
+        const india = INR_PRICING.enabled && indiaCheckoutFromResponse(body);
+        this.indiaCheckout.set(india);
+        const pref = readCurrencyPreference();
+        this.displayCurrency.set(india && pref !== 'USD' ? 'INR' : 'USD');
+      },
+      error: () => {
+        this.indiaCheckout.set(false);
+        this.displayCurrency.set('USD');
+      },
+    });
+  }
+
   ngOnInit() {
     this.loadCurrentPlan();
     this.loadLaunchOffer();
+    this.loadCheckoutCurrency();
     const requested = normalizePlan(this.route.snapshot.queryParamMap.get('plan'));
     if (!requested) return;
     const plan = this.plans.find(p => p.type === requested);
@@ -266,6 +313,10 @@ export class DashboardPlans implements OnInit {
 
   getPlanPrice(plan: Plan): string {
     if (plan.price === 0) return 'Free';
+    if (this.showInr) {
+      const period = this.billingCycle() === 'year' ? 'year' : 'mo';
+      return this.inrPriceLabel(plan) + ' INR/' + period;
+    }
     const cycle = this.billingCycle();
     const list = cycleListPrice(plan.price, cycle);
     const amount = this.launchOffer().active ? discountedAmount(list, this.launchOffer().percent) : list;
@@ -346,6 +397,7 @@ export class DashboardPlans implements OnInit {
         cycle: this.billingCycle(),
         userId: this.user._id,
         email: this.user.email,
+        currency: this.checkoutCurrency(),
         // Leave promo off. The API auto-applies the launch discount, and
         // Checkout hides the promotion-code box when a discount is already
         // attached. Omitting a code keeps allow_promotion_codes.

@@ -71,6 +71,7 @@ test('pricing page switches displayed currency without changing USD plans', () =
   assert.equal(scope.showInr, false);
   assert.match(renderMarketingPage('pricing'), /\$4\.50\/mo/);
 
+  scope.indiaCheckout = true;
   scope.setDisplayCurrency('INR');
   assert.equal(scope.showInr, true);
   assert.equal(scope.showLaunchOffer, INR_PRICING.applyLaunchOffer);

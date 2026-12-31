@@ -1,6 +1,7 @@
 /**
- * Proposed India pricing. Display only: every checkout still uses the existing USD prices.
- * Edit the values below to set the final INR prices. Set enabled to false to show only USD.
+ * India pricing. INR is shown only when the billing API says this request is in India,
+ * so the displayed currency matches checkout. Edit the values below to change INR prices.
+ * Set enabled to false to show only USD.
  */
 const INR_PRICING = {
   enabled: true,
@@ -53,3 +54,42 @@ function inrAmount(
 }
 
 export { INR_PRICING, type DisplayCurrency, currencyForTimeZone, inrOfferPercent, inrListPrice, formatInr, inrAmount };
+
+const CHECKOUT_CURRENCY_PATH = '/billing/checkout-currency';
+const CURRENCY_PREF_KEY = 'pulzivo_display_currency';
+
+function checkoutCurrencyUrl(apiBase: string): string {
+  return String(apiBase || '').replace(/\/$/, '') + CHECKOUT_CURRENCY_PATH;
+}
+
+function readCurrencyPreference(): DisplayCurrency | null {
+  try {
+    const value = sessionStorage.getItem(CURRENCY_PREF_KEY);
+    if (value === 'USD' || value === 'INR') return value;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function writeCurrencyPreference(currency: DisplayCurrency): void {
+  try {
+    sessionStorage.setItem(CURRENCY_PREF_KEY, currency);
+  } catch {
+    // Ignore storage failures. The current page still switches currency.
+  }
+}
+
+function indiaCheckoutFromResponse(body: unknown): boolean {
+  if (!body || typeof body !== 'object') return false;
+  const raw = body as { inrAvailable?: unknown; currency?: unknown };
+  return raw.inrAvailable === true || raw.currency === 'inr';
+}
+
+export {
+  CHECKOUT_CURRENCY_PATH,
+  checkoutCurrencyUrl,
+  readCurrencyPreference,
+  writeCurrencyPreference,
+  indiaCheckoutFromResponse,
+};

@@ -13,8 +13,10 @@ import { planButtonDisabled, planButtonLabel } from './pricing-cta';
 import {
   DisplayCurrency,
   INR_PRICING,
-  currencyForTimeZone,
+  checkoutCurrencyUrl,
   formatInr,
+  indiaCheckoutFromResponse,
+  readCurrencyPreference,
   inrAmount,
   inrListPrice,
   inrOfferPercent,
@@ -58,6 +60,8 @@ interface Plan {
 export class Pricing implements OnDestroy {
   private scrollMilestonesHit = new Set<number>();
   private offerSub: Subscription | null = null;
+  private currencySub: Subscription | null = null;
+  indiaCheckout = false;
 
   /** Defaults on. The public offer endpoint can set active=false; failures keep this. */
   launchOffer: LaunchOfferState = defaultLaunchOffer();
@@ -93,6 +97,7 @@ export class Pricing implements OnDestroy {
 
   ngOnDestroy() {
     this.offerSub?.unsubscribe();
+    this.currencySub?.unsubscribe();
   }
 
   toggleBillingCycle(): void {
@@ -127,14 +132,21 @@ export class Pricing implements OnDestroy {
       });
     }
 
-    // Display only. The browser time zone avoids a geolocation request or third-party lookup.
-    if (typeof window !== 'undefined') {
-      try {
-        this.displayCurrency = currencyForTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
-      } catch {
+    // Match checkout: INR only when the billing API reports this request is in India.
+    // A failed lookup stays on USD so the page never shows rupees while checkout charges dollars.
+    this.currencySub = this.http.get(checkoutCurrencyUrl(environment.apiUrl)).pipe(timeout(4000)).subscribe({
+      next: (body) => {
+        this.ngZone.run(() => {
+          this.indiaCheckout = this.inrEnabled && indiaCheckoutFromResponse(body);
+          const pref = readCurrencyPreference();
+          this.displayCurrency = this.indiaCheckout && pref !== 'USD' ? 'INR' : 'USD';
+        });
+      },
+      error: () => {
+        this.indiaCheckout = false;
         this.displayCurrency = 'USD';
-      }
-    }
+      },
+    });
 
     // GET {apiUrl}/billing/launch-offer — path must match node-server-api.
     // The page already shows the config default, so a miss or a non-JSON body
@@ -158,7 +170,13 @@ export class Pricing implements OnDestroy {
   }
 
   setDisplayCurrency(currency: DisplayCurrency): void {
-    this.displayCurrency = this.inrEnabled && currency === 'INR' ? 'INR' : 'USD';
+    const next: DisplayCurrency = this.indiaCheckout && currency === 'INR' ? 'INR' : 'USD';
+    this.displayCurrency = next;
+    try {
+      sessionStorage.setItem('pulzivo_display_currency', next);
+    } catch {
+      // Ignore storage failures.
+    }
   }
 
   inrNumber(planType: string): string {
@@ -185,10 +203,10 @@ export class Pricing implements OnDestroy {
         return this.launchOffer.percent + '% off the proposed INR prices for the first ' + this.launchOffer.months +
           ' months. Checkout currently charges the existing USD prices.';
       }
-      return 'The proposed INR prices are fixed India prices. The launch discount applies to USD checkout, not to these INR prices. Switch to USD to see the current checkout prices.';
+      return 'These INR prices are the India prices charged at checkout. The launch discount applies to USD checkout, not to these INR prices. Switch to USD to see the USD checkout prices.';
     }
     if (item.question === 'How does the yearly discount work?') {
-      return 'Yearly INR prices are ' + this.inrYearlyDiscount + '% off twelve monthly payments, rounded to the nearest rupee. These are proposed prices; checkout currently charges USD.';
+      return 'Yearly INR prices are ' + this.inrYearlyDiscount + '% off twelve monthly payments, rounded to the nearest rupee.';
     }
     return item.answer;
   }
