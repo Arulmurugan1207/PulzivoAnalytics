@@ -362,5 +362,54 @@
     "description": "Pulzivo vs Google Analytics 4 for websites in India: compare setup, pricing, privacy, campaign tracking, and which tool suits small businesses and D2C.",
     "date": "2026-12-31",
     "publishDate": "2026-12-31"
+  },
+  {
+    "slug": "add-analytics-to-blogger-without-google",
+    "title": "How to Add Analytics to Blogger Without Google",
+    "description": "Paste one Pulzivo script into the Blogger theme HTML. The Google Analytics ID field does not install it. Then confirm a live page view.",
+    "date": "2027-01-02",
+    "publishDate": "2027-01-02"
+  },
+  {
+    "slug": "track-book-now-and-quote-button-clicks",
+    "title": "How to Track Book Now and Quote Button Clicks",
+    "description": "A Book now or Get a quote tap is not a page view. Mark the button on Free, or use auto click tracking on Starter. A goal needs an event name.",
+    "date": "2027-01-03",
+    "publishDate": "2027-01-03"
+  },
+  {
+    "slug": "add-analytics-to-react-nextjs-or-angular",
+    "title": "Add Analytics to a React, Next.js, or Angular Site",
+    "description": "Put the Pulzivo script in the app shell, then confirm a page view after a client-side route change. Follow the docs path for each framework.",
+    "date": "2027-01-04",
+    "publishDate": "2027-01-04"
+  },
+  {
+    "slug": "why-some-website-visits-are-not-counted",
+    "title": "Why Some Website Visits Are Not Counted",
+    "description": "A lower count is not always a broken script. Owner mode, Do Not Track, an opt-out, and known crawlers can leave a visit out of the stats.",
+    "date": "2027-01-05",
+    "publishDate": "2027-01-05"
+  },
+  {
+    "slug": "share-website-stats-with-a-client",
+    "title": "Share Website Stats With a Client Using a Link",
+    "description": "A public share link is a read-only summary. The client cannot change the site. Revoke the link when the work is done. CSV export is a different job.",
+    "date": "2027-01-06",
+    "publishDate": "2027-01-06"
+  },
+  {
+    "slug": "keep-test-and-staging-visits-out-of-stats",
+    "title": "Keep Test and Staging Visits Out of Your Stats",
+    "description": "A staging site with the live key can fill the dashboard with your own tests. Use a separate key, debug mode, or owner mode before you trust the week.",
+    "date": "2027-01-07",
+    "publishDate": "2027-01-07"
+  },
+  {
+    "slug": "first-week-after-installing-website-analytics",
+    "title": "The First Week After You Install Website Analytics",
+    "description": "The first seven days are for confirming the script, excluding your own visits, and writing down one baseline. They are not a redesign week.",
+    "date": "2027-01-08",
+    "publishDate": "2027-01-08"
   }
 ]

@@ -87,6 +87,16 @@ const INDIA_BATCH = [
   ['2026-12-31', 'pulzivo-vs-google-analytics-india', 'pulzivo vs google analytics india'],
 ];
 
+const JAN_BATCH = [
+  ['2027-01-02', 'add-analytics-to-blogger-without-google', 'add analytics to blogger without google'],
+  ['2027-01-03', 'track-book-now-and-quote-button-clicks', 'track book now and quote button clicks'],
+  ['2027-01-04', 'add-analytics-to-react-nextjs-or-angular', 'add analytics to react nextjs or angular'],
+  ['2027-01-05', 'why-some-website-visits-are-not-counted', 'why some website visits are not counted'],
+  ['2027-01-06', 'share-website-stats-with-a-client', 'share website stats with a client'],
+  ['2027-01-07', 'keep-test-and-staging-visits-out-of-stats', 'keep test and staging visits out of stats'],
+  ['2027-01-08', 'first-week-after-installing-website-analytics', 'first week after installing website analytics'],
+];
+
 function locCount(xml) {
   return [...xml.matchAll(/<loc>/g)].length;
 }
@@ -169,7 +179,7 @@ test('2026-11-20 excludes the batch and 2026-11-27 includes it', () => {
 });
 
 test('each batch post appears on its publishDate and not the day before', () => {
-  for (const [date, slug] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH, ...SEO_BATCH, ...PLAN_BATCH, ...YEAR_END_BATCH]) {
+  for (const [date, slug] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH, ...SEO_BATCH, ...PLAN_BATCH, ...YEAR_END_BATCH, ...JAN_BATCH]) {
     const previous = schedule.shiftIsoDate(date, -1);
     assert.equal(pages(previous).some((page) => page.path === `blog/${slug}`), false, previous);
     assert.equal(pages(date).some((page) => page.path === `blog/${slug}`), true, date);
@@ -189,7 +199,7 @@ test('each batch post appears on its publishDate and not the day before', () => 
 test('new articles are 900-1500 words, titled, described, and linked', () => {
   const titles = new Set(allPosts.map((post) => post.title));
   assert.equal(titles.size, allPosts.length);
-  for (const [date, slug, keyword] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH, ...SEO_BATCH, ...PLAN_BATCH, ...YEAR_END_BATCH, ...INDIA_BATCH]) {
+  for (const [date, slug, keyword] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH, ...SEO_BATCH, ...PLAN_BATCH, ...YEAR_END_BATCH, ...INDIA_BATCH, ...JAN_BATCH]) {
     const post = allPosts.find((item) => item.slug === slug);
     assert.ok(post, slug);
     assert.equal(post.publishDate, date);
@@ -420,6 +430,38 @@ test('the week of 2026-12-26 is one new post per day and stays unpublished on 20
   }
   const home = render(template, before.find((page) => page.path === ''), '2026-12-25');
   for (const [, slug] of YEAR_END_BATCH) {
+    assert.equal(home.includes(`/blog/${slug}`), false, `homepage nav leaked ${slug}`);
+  }
+});
+
+test('the week of 2027-01-02 is one new post per day and stays unpublished on 2027-01-01', () => {
+  const days = JAN_BATCH.map(([date]) => date);
+  assert.deepEqual(days, [
+    '2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08',
+  ]);
+  const byDay = new Map();
+  for (const post of allPosts) {
+    const list = byDay.get(post.publishDate) || [];
+    list.push(post.slug);
+    byDay.set(post.publishDate, list);
+  }
+  for (const date of days) assert.deepEqual(byDay.get(date), [JAN_BATCH.find(([day]) => day === date)[1]]);
+  const before = pages('2027-01-01');
+  const after = pages('2027-01-08');
+  assert.equal(before.filter((page) => page.post).length, 52);
+  assert.equal(before.length, 76);
+  assert.equal(locCount(buildSitemap('2027-01-01', '2027-01-01')), 76);
+  assert.equal(after.filter((page) => page.post).length, 59);
+  assert.equal(after.length, 83);
+  assert.equal(locCount(buildSitemap('2027-01-08', '2027-01-08')), 83);
+  for (const [, slug] of JAN_BATCH) {
+    assert.equal(before.some((page) => page.path === `blog/${slug}`), false, slug);
+    assert.equal(after.some((page) => page.path === `blog/${slug}`), true, slug);
+    assert.doesNotMatch(buildSitemap('2027-01-01', '2027-01-01'), new RegExp(slug));
+    assert.match(buildSitemap('2027-01-08', '2027-01-08'), new RegExp(`<loc>https://pulzivo.com/blog/${slug}</loc>`));
+  }
+  const home = render(template, before.find((page) => page.path === ''), '2027-01-01');
+  for (const [, slug] of JAN_BATCH) {
     assert.equal(home.includes(`/blog/${slug}`), false, `homepage nav leaked ${slug}`);
   }
 });
