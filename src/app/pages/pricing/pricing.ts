@@ -10,6 +10,15 @@ import { DividerModule } from 'primeng/divider';
 import { Subscription, timeout } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import { planButtonDisabled, planButtonLabel } from './pricing-cta';
+import {
+  DisplayCurrency,
+  INR_PRICING,
+  currencyForTimeZone,
+  formatInr,
+  inrAmount,
+  inrListPrice,
+  inrOfferPercent,
+} from './inr-pricing.config';
 import { trackConversion } from '../../analytics/conversion';
 import { rememberIntentPlan } from '../../analytics/intent-plan';
 import { environment } from '../../../environments/environment';
@@ -53,6 +62,10 @@ export class Pricing implements OnDestroy {
   /** Defaults on. The public offer endpoint can set active=false; failures keep this. */
   launchOffer: LaunchOfferState = defaultLaunchOffer();
   billingCycle: BillingCycle = 'month';
+  inrEnabled = INR_PRICING.enabled;
+  inrYearlyDiscount = INR_PRICING.yearlyDiscountPercent;
+  displayCurrency: DisplayCurrency = 'USD';
+  private inrPricing = { formatInr, inrAmount, inrListPrice, inrOfferPercent };
   formatPlanAmount = formatPlanAmount;
   cycleListPrice = cycleListPrice;
   discountedAmount = discountedAmount;
@@ -114,6 +127,15 @@ export class Pricing implements OnDestroy {
       });
     }
 
+    // Display only. The browser time zone avoids a geolocation request or third-party lookup.
+    if (typeof window !== 'undefined') {
+      try {
+        this.displayCurrency = currencyForTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+      } catch {
+        this.displayCurrency = 'USD';
+      }
+    }
+
     // GET {apiUrl}/billing/launch-offer — path must match node-server-api.
     // The page already shows the config default, so a miss or a non-JSON body
     // does not hide the offer or move the layout.
@@ -125,6 +147,50 @@ export class Pricing implements OnDestroy {
       },
       error: () => {},
     });
+  }
+
+  get showInr(): boolean {
+    return this.inrEnabled && this.displayCurrency === 'INR';
+  }
+
+  get showLaunchOffer(): boolean {
+    return this.showInr ? this.inrPricing.inrOfferPercent(this.launchOffer) > 0 : this.launchOffer.active;
+  }
+
+  setDisplayCurrency(currency: DisplayCurrency): void {
+    this.displayCurrency = this.inrEnabled && currency === 'INR' ? 'INR' : 'USD';
+  }
+
+  inrNumber(planType: string): string {
+    return this.inrPricing.formatInr(this.inrPricing.inrAmount(planType, this.billingCycle, this.launchOffer)).substring(1);
+  }
+
+  inrLabel(planType: string, cycle: BillingCycle = this.billingCycle, list = false): string {
+    const amount = list ? this.inrPricing.inrListPrice(planType, cycle) : this.inrPricing.inrAmount(planType, cycle, this.launchOffer);
+    return this.inrPricing.formatInr(amount) + (cycle === 'year' ? '/year' : '/mo');
+  }
+
+  inrPlain(planType: string): string {
+    return this.inrPricing.formatInr(this.inrPricing.inrListPrice(planType, 'month'));
+  }
+
+  inrYearlyPerMonth(planType: string): string {
+    return this.inrPricing.formatInr(this.inrPricing.inrAmount(planType, 'year', this.launchOffer) / 12);
+  }
+
+  faqAnswer(item: { question: string; answer: string }): string {
+    if (!this.showInr) return item.answer;
+    if (item.question === 'What is the launch offer?') {
+      if (this.showLaunchOffer) {
+        return this.launchOffer.percent + '% off the proposed INR prices for the first ' + this.launchOffer.months +
+          ' months. Checkout currently charges the existing USD prices.';
+      }
+      return 'The proposed INR prices are fixed India prices. The launch discount applies to USD checkout, not to these INR prices. Switch to USD to see the current checkout prices.';
+    }
+    if (item.question === 'How does the yearly discount work?') {
+      return 'Yearly INR prices are ' + this.inrYearlyDiscount + '% off twelve monthly payments, rounded to the nearest rupee. These are proposed prices; checkout currently charges USD.';
+    }
+    return item.answer;
   }
 
   get isLoggedIn(): boolean {

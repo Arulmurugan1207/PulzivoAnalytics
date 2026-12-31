@@ -81,6 +81,12 @@ const YEAR_END_BATCH = [
   ['2027-01-01', 'switch-from-google-analytics-to-simple-analytics', 'switch from google analytics to simple analytics'],
 ];
 
+const INDIA_BATCH = [
+  ['2026-12-31', 'simple-ga4-alternative-india', 'ga4 alternative in india'],
+  ['2026-12-31', 'website-analytics-indian-small-business-d2c', 'website analytics for indian small business'],
+  ['2026-12-31', 'pulzivo-vs-google-analytics-india', 'pulzivo vs google analytics india'],
+];
+
 function locCount(xml) {
   return [...xml.matchAll(/<loc>/g)].length;
 }
@@ -183,7 +189,7 @@ test('each batch post appears on its publishDate and not the day before', () => 
 test('new articles are 900-1500 words, titled, described, and linked', () => {
   const titles = new Set(allPosts.map((post) => post.title));
   assert.equal(titles.size, allPosts.length);
-  for (const [date, slug, keyword] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH, ...SEO_BATCH, ...PLAN_BATCH, ...YEAR_END_BATCH]) {
+  for (const [date, slug, keyword] of [...BATCH, ...NEXT_BATCH, ...WEEKLY_BATCH, ...DEC_BATCH, ...SEO_BATCH, ...PLAN_BATCH, ...YEAR_END_BATCH, ...INDIA_BATCH]) {
     const post = allPosts.find((item) => item.slug === slug);
     assert.ok(post, slug);
     assert.equal(post.publishDate, date);
@@ -397,15 +403,15 @@ test('the week of 2026-12-26 is one new post per day and stays unpublished on 20
     list.push(post.slug);
     byDay.set(post.publishDate, list);
   }
-  for (const date of days) assert.deepEqual(byDay.get(date), [YEAR_END_BATCH.find(([day]) => day === date)[1]]);
+  for (const date of days) assert.deepEqual(byDay.get(date), [YEAR_END_BATCH.find(([day]) => day === date)[1], ...INDIA_BATCH.filter(([day]) => day === date).map(([, slug]) => slug)]);
   const before = pages('2026-12-25');
   const after = pages('2027-01-01');
   assert.equal(before.filter((page) => page.post).length, 42);
   assert.equal(before.length, 66);
   assert.equal(locCount(buildSitemap('2026-12-25', '2026-12-25')), 66);
-  assert.equal(after.filter((page) => page.post).length, 49);
-  assert.equal(after.length, 73);
-  assert.equal(locCount(buildSitemap('2027-01-01', '2027-01-01')), 73);
+  assert.equal(after.filter((page) => page.post).length, 52);
+  assert.equal(after.length, 76);
+  assert.equal(locCount(buildSitemap('2027-01-01', '2027-01-01')), 76);
   for (const [, slug] of YEAR_END_BATCH) {
     assert.equal(before.some((page) => page.path === `blog/${slug}`), false, slug);
     assert.equal(after.some((page) => page.path === `blog/${slug}`), true, slug);
@@ -613,4 +619,29 @@ test('the daily deploy keeps the cPanel hardening and does not pin the sitemap',
   const verify = fs.readFileSync(path.join(ROOT, 'scripts/deploy-verify.js'), 'utf8');
   assert.match(verify, /pulzivo-should-not-exist\.html/);
   assert.match(verify, /urlsFromSitemap/);
+});
+
+test('India articles publish with metadata, blog index links and sitemap entries', () => {
+  const day = '2026-12-31';
+  const previous = '2026-12-30';
+  const index = visibleHtml(render(template, pages(day).find((page) => page.path === 'blog'), day));
+  const sitemap = buildSitemap(day, day);
+  for (const [, slug] of INDIA_BATCH) {
+    const post = allPosts.find((item) => item.slug === slug);
+    const page = pages(day).find((item) => item.path === 'blog/' + slug);
+    assert.ok(page, slug);
+    assert.equal(pages(previous).some((item) => item.path === 'blog/' + slug), false);
+    const html = render(template, page, day);
+    assert.ok(html.includes('<link rel="canonical" href="https://pulzivo.com/blog/' + slug + '">'));
+    assert.ok(html.includes('<meta name="description" content="' + post.description.replace(/&/g, '&amp;') + '">'));
+    assert.match(html, /<meta property="og:title"/);
+    assert.ok(index.includes('<a href="/blog/' + slug + '">'));
+    assert.ok(sitemap.includes('<loc>https://pulzivo.com/blog/' + slug + '</loc>'));
+    assert.doesNotMatch(buildSitemap(previous, previous), new RegExp(slug));
+    assert.doesNotMatch(bodies[slug], /DPDP|GDPR|CCPA|cookie banner/i);
+    const live = new Set(pages(day).filter((item) => item.post).map((item) => item.post.slug));
+    for (const match of html.matchAll(/href="\/blog\/([^"]+)"/g)) {
+      assert.equal(live.has(match[1]), true, slug + ' links to unpublished ' + match[1]);
+    }
+  }
 });
