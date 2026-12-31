@@ -90,11 +90,11 @@ function exclusionMatch(rules) {
   if (isEmpty(rules)) return {};
   const parts = [];
   if (rules.emails.size) {
-    const emails = [...rules.emails];
+    const emails = [...rules.emails].sort();
     parts.push({ user_email: { $nin: emails } }, { 'data.user_email': { $nin: emails } });
   }
   if (rules.userIds.size) {
-    const ids = [...rules.userIds];
+    const ids = [...rules.userIds].sort();
     parts.push({ user_id: { $nin: ids } }, { 'data.user_id': { $nin: ids } });
   }
   return { $and: parts };

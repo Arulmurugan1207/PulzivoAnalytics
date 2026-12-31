@@ -35,6 +35,7 @@ const {
   rollupsEnabled,
   allTimeRequest,
   loadAllTime,
+  loadMergedReport,
   loadHistoryRollup,
   metricsFacet,
   breakdownFacet,
@@ -49,6 +50,7 @@ const {
   snapshotAge,
   FRESH_MS,
   STALE_MS,
+  MAX_STALE_MS,
 } = require('./report-snapshots');
 const {
   searchScanLimit,
@@ -605,7 +607,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
         const started = Date.now();
         const snap = await readSnapshot(db, id);
         const age = snapshotAge(snap);
-        if (snap && age <= STALE_MS) {
+        if (snap && age <= MAX_STALE_MS) {
           res.set('X-Report-Source', 'snapshot');
           res.set('X-Report-Ms', String(Date.now() - started));
           if (age > FRESH_MS) {
@@ -658,7 +660,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
           if (!res.get('X-Report-Ms')) res.set('X-Report-Ms', String(Date.now() - started));
           console.log(`[analytics-api] report source=${res.get('X-Report-Source')} ms=${res.get('X-Report-Ms')} route=${route}`);
           if (useSnapshot && res.statusCode === 200) {
-            writeSnapshot(db, {
+            const save = writeSnapshot(db, {
               _id: snapshotId({ apiKey, route, query: snapshotQuery, exclusion, plan }),
               apiKey,
               route,
@@ -667,7 +669,13 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
               body: masked,
               refreshedAt: new Date(),
               warm: false,
-            }).then(() => json(masked), () => json(masked));
+            });
+            if (route === '/analytics/event-history') {
+              json(masked);
+              save.catch(() => {});
+            } else {
+              save.then(() => json(masked), () => json(masked));
+            }
             return res;
           }
           return json(masked);
@@ -683,7 +691,7 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
           if (!res.get('X-Report-Ms')) res.set('X-Report-Ms', String(Date.now() - started));
           console.log(`[analytics-api] report source=${res.get('X-Report-Source')} ms=${res.get('X-Report-Ms')} route=${route}`);
           if (useSnapshot && res.statusCode === 200) {
-            writeSnapshot(db, {
+            const save = writeSnapshot(db, {
               _id: snapshotId({ apiKey, route, query: snapshotQuery, exclusion, plan }),
               apiKey,
               route,
@@ -692,7 +700,13 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
               body: masked,
               refreshedAt: new Date(),
               warm: false,
-            }).then(() => json(masked), () => json(masked));
+            });
+            if (route === '/analytics/event-history') {
+              json(masked);
+              save.catch(() => {});
+            } else {
+              save.then(() => json(masked), () => json(masked));
+            }
             return res;
           }
           return json(masked);
@@ -714,10 +728,11 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
 
   app.get('/analytics/metrics', guarded(async (req, res, apiKey, col) => {
     const livePromise = aggregate(col, liveVisitorsPipeline(apiKey));
-    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
-      const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
+    if (rollupsEnabled(req.reportDb)) {
+      const merged = await loadMergedReport(col, req.reportDb, apiKey, req.reportExclusion, req);
       if (merged) {
         const live = await livePromise;
+        res.set('X-Report-Source', 'rollup');
         return res.json(shapeCoreMetrics(metricsFacet(merged), live[0] ? live[0].n : 0));
       }
     }
@@ -733,9 +748,12 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
     const prev = previousRange(req);
     let current;
     let previous;
-    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
-      const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
-      if (merged) current = shapeCoreMetrics(metricsFacet(merged), 0);
+    if (rollupsEnabled(req.reportDb)) {
+      const merged = await loadMergedReport(col, req.reportDb, apiKey, req.reportExclusion, req);
+      if (merged) {
+        current = shapeCoreMetrics(metricsFacet(merged), 0);
+        res.set('X-Report-Source', 'rollup');
+      }
     }
     if (!current) {
       const [currentRows, prevRows] = await Promise.all([
@@ -746,6 +764,12 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
       ]);
       current = shapeCoreMetrics(currentRows[0], 0);
       previous = prevRows ? shapeCoreMetrics(prevRows[0], 0) : {};
+    } else if (prev && rollupsEnabled(req.reportDb)) {
+      const prevMerged = await loadMergedReport(col, req.reportDb, apiKey, req.reportExclusion, reqWithRange(prev.start, prev.end));
+      previous = prevMerged ? shapeCoreMetrics(metricsFacet(prevMerged), 0) : {};
+    } else if (prev) {
+      const prevRows = await aggregate(col, coreMetricsPipeline(composeMatch(apiKey, reqWithRange(prev.start, prev.end))));
+      previous = shapeCoreMetrics(prevRows[0], 0);
     } else {
       previous = {};
     }
@@ -774,9 +798,12 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
   app.get('/analytics/top-pages', guarded(async (req, res, apiKey, col) => {
     const page = clampInt(req.query.page, 1, 1, 10000);
     const limit = clampInt(req.query.limit, 10, 1, 100);
-    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
-      const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
-      if (merged) return res.json(shapeTopPages(mergeTopPageRows(merged.topPageRows), page, limit));
+    if (rollupsEnabled(req.reportDb)) {
+      const merged = await loadMergedReport(col, req.reportDb, apiKey, req.reportExclusion, req);
+      if (merged) {
+        res.set('X-Report-Source', 'rollup');
+        return res.json(shapeTopPages(mergeTopPageRows(merged.topPageRows), page, limit));
+      }
     }
     const rows = mergeTopPageRows(await aggregate(col, topPagesPipeline(
       composeMatch(apiKey, req, { event_name: { $in: [...PAGE_VIEW_EVENTS, ...ENGAGEMENT_EVENTS] } }),
@@ -816,11 +843,25 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
     // numbers are identical to the old per-event loop.
     const pvMatch = composeMatch(apiKey, req, { event_name: { $in: PAGE_VIEW_EVENTS } });
     const navMatch = composeMatch(apiKey, req, { event_name: { $in: ['navigation', 'route_change'] } });
-    const [groups, pvUtmGroups, navGroups] = await Promise.all([
-      aggregate(col, sourceGroupsPipeline(pvMatch)),
-      aggregate(col, sourceGroupsPipeline({ $and: [pvMatch, utmCandidateMatch()] }, { withSession: true })),
-      aggregate(col, sourceGroupsPipeline({ $and: [navMatch, utmCandidateMatch()] }, { withSession: true })),
-    ]);
+    let groups;
+    let pvUtmGroups;
+    let navGroups;
+    if (rollupsEnabled(req.reportDb)) {
+      const merged = await loadMergedReport(col, req.reportDb, apiKey, req.reportExclusion, req);
+      if (merged && Array.isArray(merged.sourceGroups)) {
+        groups = merged.sourceGroups;
+        pvUtmGroups = merged.pvUtmGroups || [];
+        navGroups = merged.navGroups || [];
+        res.set('X-Report-Source', 'rollup');
+      }
+    }
+    if (!groups) {
+      [groups, pvUtmGroups, navGroups] = await Promise.all([
+        aggregate(col, sourceGroupsPipeline(pvMatch)),
+        aggregate(col, sourceGroupsPipeline({ $and: [pvMatch, utmCandidateMatch()] }, { withSession: true })),
+        aggregate(col, sourceGroupsPipeline({ $and: [navMatch, utmCandidateMatch()] }, { withSession: true })),
+      ]);
+    }
     const asDoc = (g) => g._id || {};
     const totalVisits = groups.reduce((n, g) => n + (g.n || 0), 0);
     const srcMap = new Map();
@@ -923,9 +964,10 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
   }));
 
   app.get('/analytics/session-stats', guarded(async (req, res, apiKey, col) => {
-    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
-      const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
+    if (rollupsEnabled(req.reportDb)) {
+      const merged = await loadMergedReport(col, req.reportDb, apiKey, req.reportExclusion, req);
       if (merged) {
+        res.set('X-Report-Source', 'rollup');
         return res.json(shapeSessionStats({
           summary: [merged.sessions],
           entry: rankPages(merged.sessionRows, 'entryPage').slice(0, 10),
@@ -939,9 +981,12 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
 
   app.get('/analytics/entry-pages', guarded(async (req, res, apiKey, col) => {
     const limit = clampInt(req.query.limit, 10, 1, 100);
-    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
-      const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
-      if (merged) return res.json(shapeRankedPages(rankPages(merged.sessionRows, 'entryPage'), limit, 'entrances'));
+    if (rollupsEnabled(req.reportDb)) {
+      const merged = await loadMergedReport(col, req.reportDb, apiKey, req.reportExclusion, req);
+      if (merged) {
+        res.set('X-Report-Source', 'rollup');
+        return res.json(shapeRankedPages(rankPages(merged.sessionRows, 'entryPage'), limit, 'entrances'));
+      }
     }
     const rows = await aggregate(col, entryPagesPipeline(composeMatch(apiKey, req)));
     return res.json(shapeRankedPages(rows, limit, 'entrances'));
@@ -949,9 +994,12 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
 
   app.get('/analytics/exit-pages', guarded(async (req, res, apiKey, col) => {
     const limit = clampInt(req.query.limit, 10, 1, 100);
-    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
-      const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
-      if (merged) return res.json(shapeRankedPages(rankPages(merged.sessionRows, 'exitPage'), limit, 'exits'));
+    if (rollupsEnabled(req.reportDb)) {
+      const merged = await loadMergedReport(col, req.reportDb, apiKey, req.reportExclusion, req);
+      if (merged) {
+        res.set('X-Report-Source', 'rollup');
+        return res.json(shapeRankedPages(rankPages(merged.sessionRows, 'exitPage'), limit, 'exits'));
+      }
     }
     const rows = await aggregate(col, exitPagesPipeline(composeMatch(apiKey, req)));
     return res.json(shapeRankedPages(rows, limit, 'exits'));
@@ -970,9 +1018,10 @@ function registerMetricRoutes(app, { db, reportCacheTtlMs, snapshotToken }) {
   }));
 
   app.get('/analytics/events-breakdown', guarded(async (req, res, apiKey, col) => {
-    if (allTimeRequest(req) && rollupsEnabled(req.reportDb)) {
-      const merged = await loadAllTime(col, req.reportDb, apiKey, req.reportExclusion);
+    if (rollupsEnabled(req.reportDb)) {
+      const merged = await loadMergedReport(col, req.reportDb, apiKey, req.reportExclusion, req);
       if (merged) {
+        res.set('X-Report-Source', 'rollup');
         return res.json(shapeEventsBreakdown(breakdownFacet(merged), {
           clicksPage: clampInt(req.query.clicksPage, 1, 1, 10000),
           clicksLimit: clampInt(req.query.clicksLimit, 10, 1, 100),

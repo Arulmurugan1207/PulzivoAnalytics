@@ -26,8 +26,10 @@ const {
   eventTimeExpr,
   titleStampExpr,
   viewKeyExpr,
+  sourceInputsDoc,
+  instantExpr,
 } = require('./aggregate');
-const { PAGE_VIEW_EVENTS } = require('./query');
+const { PAGE_VIEW_EVENTS, buildDateFilter } = require('./query');
 const { SYSTEM_EVENTS, CLICK_EVENTS } = require('./query');
 
 const ROLLUP_VERSION = 4;
@@ -51,11 +53,15 @@ function startOfUtcDay(day) {
   return new Date(`${day}T00:00:00.000Z`);
 }
 
+function legacyScopeKey(exclusion) {
+  if (!exclusion || !Object.keys(exclusion).length) return 'none';
+  return JSON.stringify(exclusion);
+}
+
 function scopeKey(exclusion) {
-  const raw = !exclusion || !Object.keys(exclusion).length ? 'none' : JSON.stringify(exclusion);
   // Prefix the version so the previous revision, which keys only by apiKey+scope+day,
   // keeps writing its own documents and cannot overwrite this version.
-  return `v${ROLLUP_VERSION}:${raw}`;
+  return `v${ROLLUP_VERSION}:${legacyScopeKey(exclusion)}`;
 }
 
 function allTimeRequest(req) {
@@ -198,6 +204,21 @@ function buildPipeline(match) {
           { $match: { event_name: 'rage_click' } },
           { $group: { _id: { day: '$_day', page: '$_page' }, count: { $sum: 1 } } },
         ],
+        sourceGroups: [
+          { $match: { event_name: { $in: PAGE_VIEW_EVENTS } } },
+          { $project: { _day: 1, k: sourceInputsDoc() } },
+          { $group: { _id: { day: '$_day', k: '$k' }, n: { $sum: 1 } } },
+        ],
+        pvUtmGroups: [
+          { $match: { event_name: { $in: PAGE_VIEW_EVENTS } } },
+          { $project: { _day: 1, k: sourceInputsDoc({ withSession: true }) } },
+          { $group: { _id: { day: '$_day', k: '$k' }, n: { $sum: 1 } } },
+        ],
+        navGroups: [
+          { $match: { event_name: { $in: ['navigation', 'route_change'] } } },
+          { $project: { _day: 1, k: sourceInputsDoc({ withSession: true }) } },
+          { $group: { _id: { day: '$_day', k: '$k' }, n: { $sum: 1 } } },
+        ],
       },
     },
   ];
@@ -221,6 +242,9 @@ function emptyDay(day) {
     custom: {},
     clicks: [],
     ragePages: {},
+    sourceGroups: [],
+    pvUtmGroups: [],
+    navGroups: [],
     summary: {
       rageClicks: 0,
       deadClicks: 0,
@@ -301,6 +325,14 @@ function foldBuild(facet) {
   for (const row of facet.ragePages || []) {
     dayOf(row._id.day).ragePages[row._id.page] = row.count;
   }
+  const pushGroups = (rows, field) => {
+    for (const row of rows || []) {
+      dayOf(row._id.day)[field].push({ k: row._id.k, n: row.n || 0 });
+    }
+  };
+  pushGroups(facet.sourceGroups, 'sourceGroups');
+  pushGroups(facet.pvUtmGroups, 'pvUtmGroups');
+  pushGroups(facet.navGroups, 'navGroups');
   return byDay;
 }
 
@@ -381,25 +413,31 @@ async function staleDays(col, apiKey, stored, fallbackBuiltAt) {
   const built = stored.filter((row) => row.builtAt).map((row) => new Date(row.builtAt).getTime());
   if (!built.length && !fallbackBuiltAt) return [];
   const oldest = new Date(built.length ? Math.min(...built) : fallbackBuiltAt);
-  const late = await col.find(
+  // Only events received after the oldest closed-day build can make a day stale.
+  // Matching every string/number receivedAt used to reload the whole site on
+  // each rollup read and rebuild closed days from raw events.
+  const late = await aggregate(col, [
     {
-      apiKey,
-      $or: [
-        { receivedAt: { $gt: oldest } },
-        { receivedAt: { $type: ['number', 'string'] } },
-      ],
+      $match: {
+        apiKey,
+        $or: [
+          { receivedAt: { $type: 'date', $gt: oldest } },
+          { receivedAt: { $exists: true, $not: { $type: 'date' } } },
+        ],
+      },
     },
-    { projection: { timestamp: 1, createdAt: 1, receivedAt: 1 } },
-  ).toArray();
+    { $addFields: { _received: instantExpr('$receivedAt') } },
+    { $match: { _received: { $gt: oldest } } },
+    { $project: { timestamp: 1, createdAt: 1, receivedAt: 1 } },
+  ]);
   const byDay = new Map(stored.map((row) => [row.day, new Date(row.builtAt).getTime()]));
   const stale = new Set();
-  const { eventTime } = require('./query');
+  const { eventTime, toDate } = require('./query');
   for (const doc of late) {
     const when = eventTime(doc);
     if (!when) continue;
     const day = utcDay(when);
     if (day >= utcDay()) continue;
-    const { toDate } = require('./query');
     const receivedAt = toDate(doc.receivedAt);
     const received = receivedAt ? receivedAt.getTime() : 0;
     if (!byDay.has(day) || received > byDay.get(day)) stale.add(day);
@@ -407,11 +445,27 @@ async function staleDays(col, apiKey, stored, fallbackBuiltAt) {
   return [...stale];
 }
 
+async function adoptLegacyScope(db, apiKey, exclusion) {
+  const scope = scopeKey(exclusion);
+  const legacy = legacyScopeKey(exclusion);
+  if (scope === legacy) return;
+  const current = await rollupCol(db).countDocuments({ apiKey, scope, version: ROLLUP_VERSION });
+  if (current) return;
+  const legacyDays = await rollupCol(db).countDocuments({ apiKey, scope: legacy, version: ROLLUP_VERSION });
+  if (!legacyDays) return;
+  const rename = { $set: { scope } };
+  await rollupCol(db).updateMany({ apiKey, scope: legacy, version: ROLLUP_VERSION }, rename);
+  await stateCol(db).updateMany({ apiKey, scope: legacy, version: ROLLUP_VERSION }, rename);
+  await totalsCol(db).updateMany({ apiKey, scope: legacy, version: ROLLUP_VERSION }, rename);
+  await db.collection(`${ROLLUP_COLLECTION}_sessions`).updateMany({ apiKey, scope: legacy, version: ROLLUP_VERSION }, rename);
+}
+
 function stateCol(db) {
   return db.collection(`${ROLLUP_COLLECTION}_state`);
 }
 
 async function ensureClosedDays(col, db, apiKey, exclusion) {
+  await adoptLegacyScope(db, apiKey, exclusion);
   const scope = scopeKey(exclusion);
   const state = await stateCol(db).findOne({ apiKey, scope, version: ROLLUP_VERSION, complete: true });
   let stored = await rollupCol(db).find({ apiKey, scope, version: ROLLUP_VERSION }).toArray();
@@ -428,13 +482,17 @@ async function ensureClosedDays(col, db, apiKey, exclusion) {
     stored = await rollupCol(db).find({ apiKey, scope, version: ROLLUP_VERSION }).toArray();
   }
   const stale = await staleDays(col, apiKey, stored, state && state.builtAt);
-  if (stale.length) await rebuildClosedDays(col, db, apiKey, scope, stale);
-  if (stale.length) {
+  const missingSources = stored
+    .filter((row) => row.day < utcDay() && !Array.isArray(row.sourceGroups))
+    .map((row) => row.day);
+  const rebuild = [...new Set([...stale, ...missingSources])];
+  if (rebuild.length) await rebuildClosedDays(col, db, apiKey, scope, rebuild);
+  if (rebuild.length) {
     stored = await rollupCol(db).find({ apiKey, scope, version: ROLLUP_VERSION }).toArray();
   }
   const today = utcDay();
   const closed = stored.filter((row) => row.day < today);
-  closed.rebuilt = !state || stale.length > 0;
+  closed.rebuilt = !state || rebuild.length > 0;
   return closed;
 }
 
@@ -600,6 +658,20 @@ function summarizeSessions(sessions) {
   return summary;
 }
 
+function addGroups(target, rows) {
+  for (const row of rows || []) {
+    const payload = row.k !== undefined ? row.k : row._id;
+    const key = JSON.stringify(payload == null ? null : payload);
+    const prev = target.get(key) || { k: payload, n: 0 };
+    prev.n += row.n || 0;
+    target.set(key, prev);
+  }
+}
+
+function groupRows(map) {
+  return [...map.values()].map((row) => ({ _id: row.k, n: row.n }));
+}
+
 function mergeParts(parts) {
   const pageViewUsers = new Set();
   const conversionUsers = new Set();
@@ -608,6 +680,9 @@ function mergeParts(parts) {
   const custom = new Map();
   const clicks = new Map();
   const ragePages = new Map();
+  const sourceGroups = new Map();
+  const pvUtmGroups = new Map();
+  const navGroups = new Map();
   const countries = new Set();
   const devices = new Set();
   const pages = new Set();
@@ -654,6 +729,9 @@ function mergeParts(parts) {
     for (const value of part.devices || []) devices.add(value);
     for (const value of part.pages || []) pages.add(value);
     for (const value of part.eventTypes || []) eventTypes.add(value);
+    addGroups(sourceGroups, part.sourceGroups);
+    addGroups(pvUtmGroups, part.pvUtmGroups);
+    addGroups(navGroups, part.navGroups);
   }
   let scrollSum = 0;
   let scrollN = 0;
@@ -731,6 +809,9 @@ function mergeParts(parts) {
     eventCount: summary.total,
     topViews: [...topViews.values()],
     topPageRows: [...topPages.values()].filter((row) => row.views > 0).sort((a, b) => b.views - a.views || String(a._id).localeCompare(String(b._id))),
+    sourceGroups: groupRows(sourceGroups),
+    pvUtmGroups: groupRows(pvUtmGroups),
+    navGroups: groupRows(navGroups),
   };
 }
 
@@ -860,7 +941,71 @@ function partsFromMerged(merged) {
     pages: merged.pages || [],
     eventTypes: merged.eventTypes || [],
     topViews: merged.topViews || [],
+    sourceGroups: merged.sourceGroups || [],
+    pvUtmGroups: merged.pvUtmGroups || [],
+    navGroups: merged.navGroups || [],
   };
+}
+
+function endOfUtcDay(day) {
+  return new Date(startOfUtcDay(day).getTime() + 86400000 - 1);
+}
+
+function fullyCoveredClosedDays(start, end) {
+  if (!start || !end) return [];
+  const days = [];
+  let cursor = startOfUtcDay(utcDay(start));
+  const last = startOfUtcDay(utcDay(end)).getTime();
+  const today = utcDay();
+  while (cursor.getTime() <= last) {
+    const day = utcDay(cursor);
+    if (day < today && start.getTime() <= cursor.getTime() && end.getTime() >= endOfUtcDay(day).getTime()) {
+      days.push(day);
+    }
+    cursor = new Date(cursor.getTime() + 86400000);
+  }
+  return days;
+}
+
+async function loadRange(col, db, apiKey, exclusion, start, end) {
+  if (!rollupsEnabled(db)) return null;
+  await ensureRollupIndexes(db);
+  const scope = scopeKey(exclusion);
+  await ensureClosedDays(col, db, apiKey, exclusion);
+  const covered = fullyCoveredClosedDays(start, end);
+  const closed = covered.length
+    ? await rollupCol(db).find({ apiKey, scope, version: ROLLUP_VERSION, day: { $in: covered } }).toArray()
+    : [];
+  const date = buildDateFilter({ query: { startDate: start.toISOString(), endDate: end.toISOString() } });
+  const parts = [{ apiKey }];
+  if (date && Object.keys(date).length) parts.push(date);
+  if (covered.length) {
+    const coveredStart = startOfUtcDay(covered[0]);
+    const coveredEnd = new Date(startOfUtcDay(covered[covered.length - 1]).getTime() + 86400000);
+    parts.push({
+      $expr: {
+        $or: [
+          { $lt: [eventTimeExpr(), coveredStart] },
+          { $gte: [eventTimeExpr(), coveredEnd] },
+          { $eq: [eventTimeExpr(), null] },
+        ],
+      },
+    });
+  }
+  const match = parts.length === 1 ? parts[0] : { $and: parts };
+  const rows = await aggregate(col, buildPipeline(match));
+  const rawParts = [...foldBuild(rows[0] || {}).values()];
+  return mergeParts([...closed, ...rawParts]);
+}
+
+async function loadMergedReport(col, db, apiKey, exclusion, req) {
+  if (!rollupsEnabled(db)) return null;
+  if (allTimeRequest(req)) return loadAllTime(col, db, apiKey, exclusion);
+  const query = (req && req.query) || {};
+  const start = query.startDate ? new Date(query.startDate) : null;
+  const end = query.endDate ? new Date(query.endDate) : null;
+  if (!start || !end || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) return null;
+  return loadRange(col, db, apiKey, exclusion, start, end);
 }
 
 async function backfillReportDays(db, { apiKey } = {}) {
@@ -899,6 +1044,8 @@ module.exports = {
   scopeKey,
   ensureRollupIndexes,
   loadAllTime,
+  loadRange,
+  loadMergedReport,
   loadHistoryRollup,
   metricsFacet,
   breakdownFacet,

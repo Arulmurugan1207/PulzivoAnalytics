@@ -13,6 +13,7 @@ const SNAPSHOT_COLLECTION = 'report_snapshots';
 const LEASE_COLLECTION = 'report_snapshot_leases';
 const FRESH_MS = 60 * 1000;
 const STALE_MS = 5 * 60 * 1000;
+const MAX_STALE_MS = 30 * 60 * 1000;
 const LEASE_MS = 90 * 1000;
 
 const SNAPSHOT_REPORTS = new Set([
@@ -236,6 +237,7 @@ async function refreshSnapshots(db, { compute, owner = `pid-${process.pid}`, now
   let refreshed = 0;
   const runOne = async (job) => {
     if (!force && await snapshotIsFresh(db, { ...job, now })) return;
+    await acquireLease(db, owner, new Date());
     await compute(job);
     refreshed += 1;
     await yieldToLiveRequests();
@@ -266,9 +268,12 @@ function startSnapshotRefresher(db, compute) {
   if (!snapshotsEnabled(db)) return null;
   let warmed = false;
   let running = false;
+  let lastStarted = 0;
   const tick = () => {
     if (running) return;
+    if (Date.now() - lastStarted < FRESH_MS && warmed) return;
     running = true;
+    lastStarted = Date.now();
     const warm = !warmed;
     warmed = true;
     refreshSnapshots(db, { compute, warm }).catch((err) => {
@@ -281,13 +286,14 @@ function startSnapshotRefresher(db, compute) {
   tick();
   const timer = setInterval(tick, FRESH_MS);
   if (typeof timer.unref === 'function') timer.unref();
-  return timer;
+  return { timer, kick: tick };
 }
 
 module.exports = {
   SNAPSHOT_COLLECTION,
   FRESH_MS,
   STALE_MS,
+  MAX_STALE_MS,
   snapshotsEnabled,
   snapshotEligible,
   snapshotId,
