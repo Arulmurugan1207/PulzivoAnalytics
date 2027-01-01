@@ -27,6 +27,7 @@ const { ensureSnapshotIndexes, startSnapshotRefresher } = require('./report-snap
 const { invokeReport } = require('./report-invoke');
 const { maskEvent, maskAddress, maskResponse, safeLogValue } = require('./mask-secrets');
 const { withHistoryFields } = require('./history-fields');
+const { firstPartyProxyIp } = require('./first-party-proxy');
 
 const DEFAULT_ORIGINS = [
   'https://tabletennistube.com',
@@ -160,6 +161,8 @@ function createApp(options = {}) {
   });
   // Cloud Run sits behind a single Google Frontend hop.
   app.set('trust proxy', 1);
+  // First-party proxy: trust X-PZ-Client-IP only with the site's derived proxy key.
+  app.use(firstPartyProxyIp);
   app.disable('x-powered-by');
   app.use(helmet({
     contentSecurityPolicy: {

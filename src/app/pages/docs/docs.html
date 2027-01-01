@@ -399,6 +399,64 @@
         </p-card>
       </section>
 
+      <!-- First-Party Proxy -->
+      <section id="first-party" class="doc-section">
+        <div class="section-header">
+          <h2 class="doc-title"><i class="pi pi-shield"></i> First-Party Proxy (Same Domain)</h2>
+          <button class="anchor-btn" [class.anchor-copied]="anchorCopied() === 'first-party'" (click)="copyAnchorLink('first-party')" title="Copy link to this section">
+            <i class="pi" [ngClass]="anchorCopied() === 'first-party' ? 'pi-check' : 'pi-link'"></i>
+          </button>
+        </div>
+        <p class="lead">Serve the Pulzivo script and send events through your own domain, so browser content blockers that block third-party analytics domains are less likely to drop visits. The default install keeps working unchanged; this is optional.</p>
+        <p>The script is about 9KB gzip. Pulzivo uses no cookies and collects no personal data. The proxied paths below use neutral names (<code>/pz/</code>) on purpose, because blocklists often match words like "analytics" or "track". You can pick another prefix, but keep the file names <code>script.js</code> and the collect path ending in <code>/e</code>.</p>
+
+        <h3>1. Point the script tag at your domain</h3>
+        <div class="code-block-wrapper">
+          <button pButton type="button" [label]="isCopied('first-party-tag') ? 'Copied!' : 'Copy'" [icon]="isCopied('first-party-tag') ? 'pi pi-check' : 'pi pi-copy'" (click)="copyCode(codeBlocks['first-party-tag'])" [class.p-button-success]="isCopied('first-party-tag')" class="copy-btn" size="small" aria-label="Copy code"></button>
+          <pre class="code-block"><code>{{ codeBlocks['first-party-tag'] }}</code></pre>
+        </div>
+        <p><code>data-api-url</code> accepts a path on your own site. The plan check then goes to <code>/pz/k/&lt;your key&gt;/validate</code>, and the optional extras module loads from <code>/pz/x.js</code>.</p>
+
+        <h3>2. Forward <code>/pz/</code> to Pulzivo</h3>
+        <p>Pick the setup that matches your hosting. Each one maps four paths:</p>
+        <ul>
+          <li><code>/pz/script.js</code> &rarr; <code>https://cdn.pulzivo.com/pulzivo-analytics.min.js</code></li>
+          <li><code>/pz/x.js</code> &rarr; <code>https://cdn.pulzivo.com/pulzivo-analytics-extras.min.js</code></li>
+          <li><code>/pz/e</code> &rarr; <code>https://pulzivo-analytics-api-167308220305.us-east1.run.app/analytics/log</code></li>
+          <li><code>/pz/k/&lt;key&gt;/validate</code> &rarr; <code>https://pulzivo-analytics-api-167308220305.us-east1.run.app/api-keys/&lt;key&gt;/validate</code></li>
+        </ul>
+
+        <h4>Cloudflare Worker</h4>
+        <div class="code-block-wrapper">
+          <button pButton type="button" [label]="isCopied('first-party-worker') ? 'Copied!' : 'Copy'" [icon]="isCopied('first-party-worker') ? 'pi pi-check' : 'pi pi-copy'" (click)="copyCode(codeBlocks['first-party-worker'])" [class.p-button-success]="isCopied('first-party-worker')" class="copy-btn" size="small" aria-label="Copy code"></button>
+          <pre class="code-block"><code>{{ codeBlocks['first-party-worker'] }}</code></pre>
+        </div>
+        <h4>Nginx</h4>
+        <div class="code-block-wrapper">
+          <button pButton type="button" [label]="isCopied('first-party-nginx') ? 'Copied!' : 'Copy'" [icon]="isCopied('first-party-nginx') ? 'pi pi-check' : 'pi pi-copy'" (click)="copyCode(codeBlocks['first-party-nginx'])" [class.p-button-success]="isCopied('first-party-nginx')" class="copy-btn" size="small" aria-label="Copy code"></button>
+          <pre class="code-block"><code>{{ codeBlocks['first-party-nginx'] }}</code></pre>
+        </div>
+        <h4>Apache</h4>
+        <div class="code-block-wrapper">
+          <button pButton type="button" [label]="isCopied('first-party-apache') ? 'Copied!' : 'Copy'" [icon]="isCopied('first-party-apache') ? 'pi pi-check' : 'pi pi-copy'" (click)="copyCode(codeBlocks['first-party-apache'])" [class.p-button-success]="isCopied('first-party-apache')" class="copy-btn" size="small" aria-label="Copy code"></button>
+          <pre class="code-block"><code>{{ codeBlocks['first-party-apache'] }}</code></pre>
+        </div>
+        <h4>Next.js</h4>
+        <div class="code-block-wrapper">
+          <button pButton type="button" [label]="isCopied('first-party-nextjs') ? 'Copied!' : 'Copy'" [icon]="isCopied('first-party-nextjs') ? 'pi pi-check' : 'pi pi-copy'" (click)="copyCode(codeBlocks['first-party-nextjs'])" [class.p-button-success]="isCopied('first-party-nextjs')" class="copy-btn" size="small" aria-label="Copy code"></button>
+          <pre class="code-block"><code>{{ codeBlocks['first-party-nextjs'] }}</code></pre>
+        </div>
+        <h4>Vercel</h4>
+        <div class="code-block-wrapper">
+          <button pButton type="button" [label]="isCopied('first-party-vercel') ? 'Copied!' : 'Copy'" [icon]="isCopied('first-party-vercel') ? 'pi pi-check' : 'pi pi-copy'" (click)="copyCode(codeBlocks['first-party-vercel'])" [class.p-button-success]="isCopied('first-party-vercel')" class="copy-btn" size="small" aria-label="Copy code"></button>
+          <pre class="code-block"><code>{{ codeBlocks['first-party-vercel'] }}</code></pre>
+        </div>
+
+        <h3>Visitor IP (optional)</h3>
+        <p>Pulzivo works out the visitor's country from the browser time zone, so country reports do not depend on the IP. Requests that pass through your proxy do arrive from your server's address, though, and share one per-IP request limit. If Pulzivo gives you a proxy key for your site, store it as a server-side secret in your proxy and send it as <code>X-PZ-Proxy-Key</code> together with the visitor address in <code>X-PZ-Client-IP</code>. Pulzivo accepts that address only when the key matches your site, so other callers cannot spoof it. Never put the proxy key in page code.</p>
+        <p>If your site sends a Content-Security-Policy header, <code>'self'</code> already covers <code>/pz/</code>, and you can drop <code>cdn.pulzivo.com</code> and the Pulzivo API host once the proxy works.</p>
+      </section>
+
       <!-- Automatic Tracking -->
       <section id="automatic-tracking" class="doc-section">
         <div class="section-header">

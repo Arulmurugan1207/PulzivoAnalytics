@@ -87,7 +87,7 @@ export class Docs implements OnInit, OnDestroy, AfterViewChecked {
       attribute: 'data-api-url', 
       type: 'String', 
       required: false, 
-      description: 'Override the default ingest URL (https://pulzivo-analytics-api-167308220305.us-east1.run.app/analytics/log)' 
+      description: 'Override the default ingest URL (https://pulzivo-analytics-api-167308220305.us-east1.run.app/analytics/log). Accepts a path on your own domain, e.g. /pz/e, for the first-party proxy' 
     },
     { 
       attribute: 'data-batch-interval', 
@@ -244,6 +244,10 @@ export class Docs implements OnInit, OnDestroy, AfterViewChecked {
     {
       id: 'configuration', label: 'Configuration', icon: 'pi-cog', plan: 'free',
       keywords: ['data-api-key', 'batch', 'debug', 'disable', 'options', 'attributes', 'batch-interval', 'page-views', 'clicks', 'scroll', 'configure', 'settings']
+    },
+    {
+      id: 'first-party', label: 'First-Party Proxy', icon: 'pi-shield', plan: 'free',
+      keywords: ['first-party', 'first party', 'proxy', 'same domain', 'same-domain', 'ad blocker', 'adblock', 'cloudflare', 'worker', 'nginx', 'apache', 'vercel', 'rewrite', '/pz/', 'data-api-url']
     },
     {
       id: 'automatic-tracking', label: 'Automatic Tracking', icon: 'pi-chart-line', plan: 'free',
@@ -603,6 +607,119 @@ document.querySelector('#myButton').addEventListener('click', () => {
     button: 'signup'
   });
 });`,
+    'first-party-tag': `<script
+  src="/pz/script.js"
+  data-api-key="YOUR_API_KEY"
+  data-api-url="/pz/e">
+</script>`,
+    'first-party-worker': `// Cloudflare Worker: serve Pulzivo from your own domain under /pz/
+// Route: theirsite.com/pz/*  (Workers Routes) or a Worker on your zone.
+// Optional: add a Worker secret PZ_PROXY_KEY (your site's proxy key from Pulzivo)
+// so the visitor IP reaches Pulzivo. Without it, events are still collected.
+const CDN = 'https://cdn.pulzivo.com';
+const API = 'https://pulzivo-analytics-api-167308220305.us-east1.run.app';
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+
+    if (path === '/pz/script.js') return fetchScript(CDN + '/pulzivo-analytics.min.js');
+    if (path === '/pz/x.js') return fetchScript(CDN + '/pulzivo-analytics-extras.min.js');
+
+    if (path === '/pz/e') {
+      return forward(request, env, API + '/analytics/log' + url.search);
+    }
+    const key = path.match(/^\/pz\/k\/([^/]+)\/validate$/);
+    if (key) {
+      return forward(request, env, API + '/api-keys/' + key[1] + '/validate');
+    }
+    return new Response('Not found', { status: 404 });
+  },
+};
+
+async function fetchScript(target) {
+  const res = await fetch(target, { cf: { cacheTtl: 3600, cacheEverything: true } });
+  const out = new Response(res.body, res);
+  out.headers.set('Cache-Control', 'public, max-age=3600');
+  return out;
+}
+
+async function forward(request, env, target) {
+  const headers = new Headers();
+  // Keep the browser headers Pulzivo uses: site check, bot filtering, content type.
+  for (const name of ['content-type', 'user-agent', 'origin', 'referer', 'accept-language']) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  if (env.PZ_PROXY_KEY) {
+    headers.set('X-PZ-Proxy-Key', env.PZ_PROXY_KEY);
+    const ip = request.headers.get('CF-Connecting-IP');
+    if (ip) headers.set('X-PZ-Client-IP', ip);
+  }
+  const init = { method: request.method, headers };
+  if (request.method !== 'GET' && request.method !== 'HEAD') init.body = request.body;
+  const res = await fetch(target, init);
+  return new Response(res.body, { status: res.status, headers: { 'Content-Type': res.headers.get('Content-Type') || 'application/json' } });
+}`,
+    'first-party-nginx': `# nginx: add inside your site's server { } block
+location = /pz/script.js {
+    proxy_pass https://cdn.pulzivo.com/pulzivo-analytics.min.js;
+    proxy_ssl_server_name on;
+    proxy_hide_header Cache-Control;
+    add_header Cache-Control "public, max-age=3600";
+}
+location = /pz/x.js {
+    proxy_pass https://cdn.pulzivo.com/pulzivo-analytics-extras.min.js;
+    proxy_ssl_server_name on;
+}
+location = /pz/e {
+    proxy_pass https://pulzivo-analytics-api-167308220305.us-east1.run.app/analytics/log$is_args$args;
+    proxy_ssl_server_name on;
+    proxy_set_header Host pulzivo-analytics-api-167308220305.us-east1.run.app;
+    proxy_set_header User-Agent $http_user_agent;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header Referer $http_referer;
+    # Optional, only if Pulzivo gave you a proxy key:
+    # proxy_set_header X-PZ-Proxy-Key "YOUR_PROXY_KEY";
+    # proxy_set_header X-PZ-Client-IP $remote_addr;
+}
+location ~ ^/pz/k/([^/]+)/validate$ {
+    proxy_pass https://pulzivo-analytics-api-167308220305.us-east1.run.app/api-keys/$1/validate;
+    proxy_ssl_server_name on;
+    proxy_set_header Host pulzivo-analytics-api-167308220305.us-east1.run.app;
+}`,
+    'first-party-apache': `# Apache (.htaccess or VirtualHost). Needs mod_proxy, mod_proxy_http, mod_ssl.
+SSLProxyEngine On
+ProxyPass        "/pz/script.js" "https://cdn.pulzivo.com/pulzivo-analytics.min.js"
+ProxyPass        "/pz/x.js"      "https://cdn.pulzivo.com/pulzivo-analytics-extras.min.js"
+ProxyPass        "/pz/e"         "https://pulzivo-analytics-api-167308220305.us-east1.run.app/analytics/log"
+ProxyPassMatch   "^/pz/k/([^/]+)/validate$" "https://pulzivo-analytics-api-167308220305.us-east1.run.app/api-keys/$1/validate"
+
+# Optional, only if Pulzivo gave you a proxy key:
+# <Location "/pz/e">
+#     RequestHeader set X-PZ-Proxy-Key "YOUR_PROXY_KEY"
+#     RequestHeader set X-PZ-Client-IP "%{REMOTE_ADDR}s"
+# </Location>`,
+    'first-party-nextjs': `// next.config.js (Next.js rewrites)
+module.exports = {
+  async rewrites() {
+    return [
+      { source: '/pz/script.js', destination: 'https://cdn.pulzivo.com/pulzivo-analytics.min.js' },
+      { source: '/pz/x.js', destination: 'https://cdn.pulzivo.com/pulzivo-analytics-extras.min.js' },
+      { source: '/pz/e', destination: 'https://pulzivo-analytics-api-167308220305.us-east1.run.app/analytics/log' },
+      { source: '/pz/k/:key/validate', destination: 'https://pulzivo-analytics-api-167308220305.us-east1.run.app/api-keys/:key/validate' },
+    ];
+  },
+};`,
+    'first-party-vercel': `{
+  "rewrites": [
+    { "source": "/pz/script.js", "destination": "https://cdn.pulzivo.com/pulzivo-analytics.min.js" },
+    { "source": "/pz/x.js", "destination": "https://cdn.pulzivo.com/pulzivo-analytics-extras.min.js" },
+    { "source": "/pz/e", "destination": "https://pulzivo-analytics-api-167308220305.us-east1.run.app/analytics/log" },
+    { "source": "/pz/k/:key/validate", "destination": "https://pulzivo-analytics-api-167308220305.us-east1.run.app/api-keys/:key/validate" }
+  ]
+}`,
     'config-options-example': `<script src="https://cdn.pulzivo.com/pulzivo-analytics.min.js"
         data-api-key="YOUR_API_KEY"
         data-api-url="https://your-api-endpoint.com/analytics/log"
