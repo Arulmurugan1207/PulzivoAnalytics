@@ -741,8 +741,14 @@
       // Derive the validate endpoint from the API URL
       // e.g. https://api.example.com/analytics/log -> https://api.example.com/api-keys/STK-XXXXX/validate
       const baseUrl = config.apiUrl.split('?')[0];
-      const origin = new URL(baseUrl).origin;
-      const validateUrl = `${origin}/api-keys/${encodeURIComponent(config.apiKey)}/validate`;
+      const collectUrl = new URL(baseUrl, window.location.href);
+      const origin = collectUrl.origin;
+      const collectPath = collectUrl.pathname;
+      // First-party proxy: the collect path ends in /e (e.g. /pz/e); the key check sits next to it.
+      const proxied = !/\/analytics\/(log|events)$/.test(collectPath) && /\/e$/.test(collectPath);
+      const validateUrl = proxied
+        ? `${origin}${collectPath.replace(/\/e$/, '')}/k/${encodeURIComponent(config.apiKey)}/validate`
+        : `${origin}/api-keys/${encodeURIComponent(config.apiKey)}/validate`;
 
       const response = await fetch(validateUrl, {
         method: 'GET',
@@ -904,7 +910,8 @@
     extrasRequested = true;
     const src = config.extrasUrl ||
       (/pulzivo-analytics(\.min)?\.js/.test(SELF_SRC) ? SELF_SRC.replace(/pulzivo-analytics(\.min)?\.js/, 'pulzivo-analytics-extras$1.js')
-        : 'https://cdn.pulzivo.com/pulzivo-analytics-extras.min.js');
+        : (SELF_SRC ? SELF_SRC.split(/[?#]/)[0].replace(/[^/]*$/, 'x.js')
+          : 'https://cdn.pulzivo.com/pulzivo-analytics-extras.min.js'));
     try {
       const el = document.createElement('script');
       el.src = src;
@@ -1149,7 +1156,7 @@
 
       // Append API key as query parameter (sent via URL, not header, for script-tag simplicity)
       try {
-        const url = new URL(config.apiUrl);
+        const url = new URL(config.apiUrl, window.location.href);
         if (!url.searchParams.has('apiKey')) {
           url.searchParams.set('apiKey', config.apiKey);
           config.apiUrl = url.toString();
@@ -1487,6 +1494,22 @@
       if (script.src && script.src.includes('pulzivo-analytics') && script.getAttribute('data-api-key')) {
         analyticsScript = script;
         break;
+      }
+    }
+
+    // Served first-party under another name (e.g. /pz/script.js): use the tag that is executing,
+    // or the first tag that carries data-api-key and points at this tracker.
+    if (!analyticsScript) {
+      const current = document.currentScript;
+      if (current && current.getAttribute && current.getAttribute('data-api-key') && current.src) {
+        analyticsScript = current;
+      } else {
+        for (let script of scripts) {
+          if (script.src && /(^|\/)(script|pz)(\.min)?\.js([?#]|$)/.test(script.src) && script.getAttribute('data-api-key')) {
+            analyticsScript = script;
+            break;
+          }
+        }
       }
     }
 

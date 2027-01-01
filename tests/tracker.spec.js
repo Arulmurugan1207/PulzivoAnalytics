@@ -514,3 +514,54 @@ test('core tracker stays <= 9 KB gzip (level 9 and CDN-like level 1); extras is 
   assert.ok(zlib.gzipSync(min, { level: 1 }).length <= 9216);
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', 'pulzivo-analytics-extras.min.js')));
 });
+
+// ── First-party (same-domain) mode ─────────────────────────────────────────
+function scriptTagBrowser(attrs, src, opts = {}) {
+  const b = createBrowser(opts);
+  delete b.window.AnalyticsConfig;
+  const tag = { src, getAttribute: (n) => (n in attrs ? attrs[n] : null) };
+  b.document.getElementsByTagName = (t) => (String(t).toLowerCase() === 'script' ? [tag] : []);
+  b.document.currentScript = tag;
+  return b;
+}
+
+test('first-party: renamed script /pz/script.js with relative data-api-url sends to /pz/e', async () => {
+  const b = scriptTagBrowser({ 'data-api-key': 'PULZ-TEST', 'data-api-url': '/pz/e' }, 'https://site.test/pz/script.js');
+  await b.load();
+  await b.flush();
+  const posts = b.fetches.filter((f) => f.opts && f.opts.method === 'POST');
+  assert.ok(posts.length >= 1, 'expected a POST');
+  assert.equal(new URL(posts[0].url).pathname, '/pz/e');
+  assert.equal(new URL(posts[0].url).origin, 'https://site.test');
+  assert.equal(new URL(posts[0].url).searchParams.get('apiKey'), 'PULZ-TEST');
+  assert.ok(b.names().includes('page_view'));
+  const validate = b.fetches.find((f) => String(f.url).includes('/validate'));
+  assert.equal(validate && new URL(validate.url).pathname, '/pz/k/PULZ-TEST/validate');
+});
+
+test('first-party: extras load from the same folder as x.js', async () => {
+  const b = scriptTagBrowser({ 'data-api-key': 'PULZ-TEST', 'data-api-url': '/pz/e' }, 'https://site.test/pz/script.js', { plan: 'enterprise' });
+  b.document.querySelector = (sel) => (sel === '[data-track-impression]' ? { getAttribute: () => '' } : null);
+  await b.load();
+  await b.settle();
+  assert.deepEqual(b.scripts, ['https://site.test/pz/x.js']);
+});
+
+test('default install keeps the CDN script, default endpoint and /api-keys validate path', async () => {
+  const b = scriptTagBrowser({ 'data-api-key': 'PULZ-TEST' }, 'https://cdn.pulzivo.com/pulzivo-analytics.min.js');
+  await b.load();
+  await b.flush();
+  const posts = b.fetches.filter((f) => f.opts && f.opts.method === 'POST');
+  assert.ok(posts.length >= 1);
+  assert.equal(new URL(posts[0].url).origin, 'https://pulzivo-analytics-api-167308220305.us-east1.run.app');
+  assert.equal(new URL(posts[0].url).pathname, '/analytics/log');
+  const validate = b.fetches.find((f) => String(f.url).includes('/validate'));
+  assert.equal(validate && new URL(validate.url).pathname, '/api-keys/PULZ-TEST/validate');
+});
+
+test('absolute custom data-api-url on another host still validates on that host', async () => {
+  const b = scriptTagBrowser({ 'data-api-key': 'PULZ-TEST', 'data-api-url': 'https://custom.test/collect' }, 'https://cdn.pulzivo.com/pulzivo-analytics.min.js');
+  await b.load();
+  const validate = b.fetches.find((f) => String(f.url).includes('/validate'));
+  assert.equal(validate && validate.url, 'https://custom.test/api-keys/PULZ-TEST/validate');
+});
